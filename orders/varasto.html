@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-11-17 20:05 -->
+<!-- Claude-versio: 2026-12-10 16:50 — Vaihe 27: varastopaikat + inventaario -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -101,6 +101,15 @@
   .combo-opt[aria-selected="true"] { background:var(--accent-bg); }
   .combo-empty { padding:12px; color:var(--text-mid); }
   .cols-grades { grid-template-columns:minmax(160px,1fr) 110px 150px; }
+  .cols-locs { grid-template-columns:minmax(200px,1fr) 120px 110px 290px; }
+  .cols-inv { grid-template-columns:minmax(220px,1fr) 120px 130px 280px; }
+  .locs { font-size:12px; color:var(--text-mid); margin-top:2px; }
+  .newloc { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .newloc input { flex:1 1 200px; }
+  .invcount { display:flex; gap:8px; align-items:center; justify-content:flex-end; }
+  .invcount input { width:110px; text-align:right; font-family:'IBM Plex Mono',monospace; font-size:16px; }
+  .tr.flash { background:#dcfce7; transition:background 1.5s; }
+  .lenrow.cnt { grid-template-columns:110px 90px 110px 1fr 44px; }
   .r { text-align:right; }
   .linkbtn { background:none; border:0; padding:0; font-family:'IBM Plex Mono',monospace; font-weight:600; color:var(--accent-dim); cursor:pointer; text-align:left; text-decoration:underline; text-underline-offset:2px; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; }
@@ -179,7 +188,8 @@
   <div class="tabs" role="tablist" aria-label="Varaston näkymät">
     <button class="tab" role="tab" id="tabLots" data-tab="lots" aria-selected="true" type="button">Niput</button>
     <button class="tab" role="tab" id="tabPieces" data-tab="pieces" aria-selected="false" type="button">Kappaletavara</button>
-    <button class="tab" role="tab" id="tabItems" data-tab="items" aria-selected="false" type="button">Nimikkeet ja laadut</button>
+    <button class="tab" role="tab" id="tabInv" data-tab="inv" aria-selected="false" type="button">Inventaario</button>
+    <button class="tab" role="tab" id="tabItems" data-tab="items" aria-selected="false" type="button">Nimikkeet, laadut ja paikat</button>
   </div>
 
   <div id="banner"></div>
@@ -190,6 +200,7 @@
       <div class="row">
         <div class="field" style="flex:1 1 220px"><label class="label" for="fItem">Nimike</label><div id="fItemBox"></div></div>
         <div class="field"><div class="label">Laatu</div><div class="seg" id="fGrades"></div></div>
+        <div class="field" style="flex:0 1 220px"><label class="label" for="fLoc">Paikka</label><select id="fLoc"></select></div>
         <div class="field" style="flex:1 1 180px"><label class="label" for="fSearch">Nippunumero tai huomio</label><input type="text" id="fSearch" maxlength="40" autocomplete="off" placeholder="haku…"></div>
         <button class="btn" id="printBtn" type="button">🖨 Tulosta nippuraportti…</button>
         <button class="btn" id="bulkBtn" type="button">+ Pikasyöttö (monta nippua)</button>
@@ -231,6 +242,26 @@
     </div>
   </section>
 
+  <!-- ═══ INVENTAARIO (paikka edellä) ═══ -->
+  <section id="paneInv" role="tabpanel" aria-labelledby="tabInv" style="display:none;flex-direction:column;gap:16px">
+    <div class="card">
+      <div class="row" style="align-items:flex-start">
+        <div class="field" style="flex:1 1 320px;max-width:520px"><label class="label" for="invLoc">1. Varastopaikka jota lasket</label><div id="invLocBox"></div></div>
+        <div class="hint" style="flex:1 1 260px;align-self:center">Uuden paikan saat valikon kohdasta "+ Uusi paikka…". Valittu paikka muistetaan tässä selaimessa. Paikka ei ole pakollinen ("ei paikkaa").</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <div class="field" style="flex:1 1 320px;max-width:520px"><label class="label" for="invSearch">2. Hae tuote</label><input type="text" id="invSearch" maxlength="60" autocomplete="off" placeholder="nimi, koodi, toimittajan nro tai EAN…"></div>
+        <button class="btn btn-ghost" id="invNewItem" type="button">+ Uusi nimike</button>
+      </div>
+      <div class="hint" style="margin-top:8px">3. Kirjoita laskettu määrä ja paina Enter. <b>Määrä korvaa tämän paikan saldon</b> (ei lisää siihen) — jos tuotetta on samassa paikassa monessa kasassa, laske ne yhteen. Viivakoodinlukija: lue EAN hakukenttään, niin kohdistin siirtyy määräkenttään.</div>
+    </div>
+    <div class="tablewrap"><div class="tbl" style="min-width:760px" id="invResults"></div></div>
+    <div class="card-title" id="invHereTitle" style="margin:0">Tässä paikassa nyt</div>
+    <div class="tablewrap"><div class="tbl" style="min-width:760px" id="invHere"></div></div>
+  </section>
+
   <!-- ═══ NIMIKKEET JA LAADUT ═══ -->
   <section id="paneItems" role="tabpanel" aria-labelledby="tabItems" style="display:none;flex-direction:column;gap:16px">
     <div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
@@ -249,10 +280,17 @@
             <div style="display:flex;gap:8px;align-items:center"><input type="text" inputmode="numeric" id="ifW" maxlength="4" class="mono" aria-label="Leveys mm" placeholder="leveys 150"><span aria-hidden="true">×</span><input type="text" inputmode="numeric" id="ifT" maxlength="4" class="mono" aria-label="Paksuus mm" placeholder="paksuus 50"></div></div>
           <div class="field" id="ifUnitWrap" style="flex:1 1 120px;display:none"><label class="label" for="ifUnit">Yksikkö</label><input type="text" id="ifUnit" maxlength="10" value="kpl"></div>
           <div class="field" id="ifCatWrap" style="flex:1 1 200px;display:none"><label class="label" for="ifCat">Kategoria</label><select id="ifCat"></select><div class="hint" id="ifCatHint" style="display:none">Tulee hinnastosta — muutetaan hinnastossa</div></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <div class="field" id="ifFinWrap" style="flex:2 1 260px"><div class="label">Valmis mitta (mm, valinnainen)</div>
+            <div style="display:flex;gap:8px;align-items:center"><input type="text" inputmode="numeric" id="ifFW" maxlength="4" class="mono" aria-label="Valmis leveys mm" placeholder="leveys 145"><span aria-hidden="true">×</span><input type="text" inputmode="numeric" id="ifFT" maxlength="4" class="mono" aria-label="Valmis paksuus mm" placeholder="paksuus 45"></div></div>
+          <div class="field" id="ifCostWrap" style="flex:1 1 160px"><label class="label" for="ifCost" id="ifCostLbl">Ostohinta alv 0</label><input type="text" inputmode="decimal" id="ifCost" maxlength="14" class="mono" placeholder="esim. 265,00"></div>
+          <div class="field" id="ifSupWrap" style="flex:1 1 180px"><label class="label" for="ifSup">Toimittajan tuotenumero</label><input type="text" id="ifSup" maxlength="60" autocomplete="off" class="mono"></div>
+          <div class="hint" id="ifLinkedHint" style="display:none;flex:1 1 260px;align-self:center">Hinnastoon linkitetty: ostohinta ja toimittajan tuotenumero muokataan hinnastossa.</div>
           <button class="btn btn-primary" id="ifSave" type="submit">Lisää nimike</button>
           <button class="btn" id="ifCancel" type="button" style="display:none">Peruuta muokkaus</button>
         </div>
-        <div class="hint" style="margin-top:8px">Mitat tarvitaan kuutioiden laskentaan (jm × leveys × paksuus). Nippu-nimikkeen mittoja voi korjata myöhemmin, tyyppiä ei. Kappale- ja pituustavaran tyypin voi vaihtaa vain jos nimikkeellä ei ole vielä kirjauksia.</div>
+        <div class="hint" style="margin-top:8px">Mitat = <b>aihiomitta</b> (tavara on varastossa tässä koossa; kuutiot ja varaston arvo lasketaan tästä). Valmis mitta on vain tieto. Nippu-nimikkeen mittoja voi korjata myöhemmin, tyyppiä ei. Kappale- ja pituustavaran tyypin voi vaihtaa vain jos nimikkeellä ei ole vielä kirjauksia.</div>
       </form>
     </div>
     <div class="field" style="max-width:420px"><label class="label" for="itemSearch">Hae nimikettä</label><input type="text" id="itemSearch" maxlength="60" autocomplete="off" placeholder="kirjoita nimen osa…"></div>
@@ -269,6 +307,18 @@
       </form>
     </div>
     <div class="tablewrap"><div class="tbl" style="min-width:480px" id="gradeList"></div></div>
+
+    <div class="card">
+      <div class="card-title">Varastopaikat</div>
+      <form id="locForm" novalidate>
+        <div class="row">
+          <div class="field" style="flex:1 1 260px"><label class="label" for="locName">Uusi paikka</label><input type="text" id="locName" maxlength="60" autocomplete="off" placeholder="esim. Kylmähalli – hylly 3"></div>
+          <button class="btn btn-primary" type="submit" id="locSave">Lisää paikka</button>
+        </div>
+      </form>
+      <div class="hint" style="margin-top:8px">Paikkoja voi lisätä myös suoraan inventaariossa ja nipun tallennuksessa. Käytöstä poistettuun paikkaan ei voi kirjata lisää, mutta sieltä voi ottaa ja siirtää pois.</div>
+    </div>
+    <div class="tablewrap"><div class="tbl" style="min-width:640px" id="locList"></div></div>
   </section>
 </div>
 
@@ -335,8 +385,15 @@ function parseDim(s) {
 function dbErrorMsg(error, ctx) {
   console.error('Tietokantavirhe', ctx || '', error);
   const code = error && error.code, msg = (error && error.message) || '';
+  if (code === '23505' && /stock_locations_name_uq/.test(msg)) return 'Samanniminen varastopaikka on jo olemassa.';
+  if (code === '23505' && /products_barcode_unique/.test(msg)) return 'Tämä EAN-koodi on jo toisella hinnaston tuotteella.';
+  if (code === '23505' && /stock_items_product_uq/.test(msg)) return 'Tällä hinnaston tuotteella on jo varastonimike. Lataa sivu uudelleen.';
+  if (code === '23505' && /stock_items_name_uq/.test(msg)) return 'Varastossa on jo samanniminen nimike.';
+  if (code === '23505' && /products_code_unique/.test(msg)) return 'Tuotekoodi ehti mennä toiselle tuotteelle — yritä uudelleen.';
   if (code === '23505') return ctx === 'lot' ? 'Tällä nimikkeellä on jo nippu tällä numerolla.' : 'Sama nimi on jo olemassa.';
-  if (code === '23514' && /Saldo ei riitä|qty_nonneg/.test(msg)) return 'Saldo ei riitä: otettava määrä on suurempi kuin mitä nipussa on.';
+  if (code === '23514' && /lähtöpaikassa/.test(msg)) return msg + '.';
+  if (code === '23514' && /poistettu käytöstä/.test(msg)) return msg + '.';
+  if (code === '23514' && /Saldo ei riitä|qty_nonneg/.test(msg)) return 'Saldo ei riitä: otettava määrä on suurempi kuin mitä tässä paikassa / nipussa on.';
   if (code === '23514' && /pkg_chk/.test(msg)) return 'Nippunumerossa saa olla vain kirjaimia, numeroita ja merkit . _ / - (max 40).';
   if (code === '23514' && /Tyyppiä ei voi vaihtaa|tyyppiä ei voi vaihtaa/.test(msg)) return 'Tyyppiä ei voi vaihtaa, koska nimikkeellä on jo kirjauksia. Nimeä vanha nimike uudelleen (esim. lisää perään "vanha"), poista se käytöstä ja luo uusi nimike.';
   if (code === '23514' && /Pituustavaralle/.test(msg)) return 'Anna pituus (0,1–20 m).';
@@ -355,9 +412,14 @@ let lengthEnabled = false; // pituustavara (varasto_migraatio_v3) käytössä va
 let categories = [];       // yhteinen kategorialista hinnaston kanssa (product_categories)
 let catsEnabled = false;   // kategoriat_migraatio.sql ajettu → kategoriat käytössä; muuten sivu toimii ilman niitä
 let linesByLot = new Map();
-let flt = { item: '', grade: '', len: null, q: '' };
+let flt = { item: '', grade: '', len: null, q: '', loc: '' };
 let tabNow = 'lots';
 let truncated = false;
+// Varastopaikat (Vaihe 27 / varasto_migraatio_v4)
+let locations = [];        // stock_locations
+let balLines = [];         // stock_balance_lines ilman nippuja (kappale- ja pituustavaran saldo paikoittain)
+let lotLoc = new Map();    // nipun id → paikan id (vain nipuille joilla paikka)
+let products = null;       // hinnasto inventaarion hakua varten (ladataan taustalla)
 
 // ── Nav / uloskirjautuminen ───────────────────────────────────────────
 $('#navBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#navDropdown').classList.toggle('open'); });
@@ -365,12 +427,17 @@ document.addEventListener('click', () => $('#navDropdown').classList.remove('ope
 $('#logoutBtn').addEventListener('click', async () => { await db.auth.signOut(); window.location.href = 'login.html'; });
 
 // ── Välilehdet ────────────────────────────────────────────────────────
+const TABS = ['lots', 'pieces', 'inv', 'items'];
 function setTab(name) {
+  if (!TABS.includes(name)) name = 'lots';
   tabNow = name;
   for (const t of document.querySelectorAll('.tab')) t.setAttribute('aria-selected', t.dataset.tab === name ? 'true' : 'false');
   $('#paneLots').style.display = name === 'lots' ? 'flex' : 'none';
   $('#panePieces').style.display = name === 'pieces' ? 'flex' : 'none';
+  $('#paneInv').style.display = name === 'inv' ? 'flex' : 'none';
   $('#paneItems').style.display = name === 'items' ? 'flex' : 'none';
+  try { localStorage.setItem('varasto_tab', name); } catch (e) { /* ei tallennusta */ }
+  if (name === 'inv') { if (!products) loadProducts(); renderInventory(); }
 }
 for (const t of document.querySelectorAll('.tab')) t.addEventListener('click', () => setTab(t.dataset.tab));
 
@@ -384,8 +451,12 @@ async function loadAll() {
     db.from('stock_lot_lines').select('lot_id,item_id,length_mm,qty_now,jm_now,m3_now').gt('qty_now', 0).limit(LIMIT),
     db.from('stock_piece_balances').select('*'),
     db.from('stock_length_balances').select('*'),
-    db.from('product_categories').select('id,name,sort_order,stock_mode,active').order('sort_order').order('name')
+    db.from('product_categories').select('id,name,sort_order,stock_mode,active').order('sort_order').order('name'),
+    db.from('stock_balance_lines').select('item_id,length_mm,location_id,qty').is('lot_id', null).limit(LIMIT),
+    db.from('stock_locations').select('id,name,sort_order,active').order('name'),
+    db.from('stock_lots').select('id,location_id').is('deleted_at', null).not('location_id', 'is', null).limit(LIMIT)
   ]);
+  const lotLocRes = res.pop(), locRes = res.pop(), blRes = res.pop(); // varasto_migraatio_v4
   const catRes = res.pop(); // kategoriat_migraatio voi puuttua vielä → kategoriat piilotetaan, muu sivu toimii
   catsEnabled = !catRes.error;
   categories = catRes.error ? [] : (catRes.data || []);
@@ -395,14 +466,17 @@ async function loadAll() {
   lengthRows = lenRes.error ? [] : (lenRes.data || []);
   if (lenRes.error) console.warn('stock_length_balances ei käytettävissä (v3-migraatio ajamatta?)', lenRes.error);
   syncKindOptions();
-  const failed = res.find((r) => r.error);
+  const failed = res.find((r) => r.error) || [blRes, locRes, lotLocRes].find((r) => r.error);
   if (failed) {
     console.error('loadAll', failed.error);
     $('#banner').replaceChildren(h('div', { class: 'banner err' }, 'Tietojen lataus epäonnistui. Lataa sivu uudelleen. Jos vika toistuu, tietokantamuutosta (varasto_migraatio) ei ehkä ole vielä ajettu.'));
     return false;
   }
   [items, grades, lotRows, lineRows, pieceRows] = res.map((r) => r.data || []);
-  truncated = lotRows.length >= LIMIT || lineRows.length >= LIMIT;
+  balLines = blRes.data || [];
+  locations = (locRes.data || []).sort((a, b) => a.name.localeCompare(b.name, 'fi', { numeric: true }));
+  lotLoc = new Map((lotLocRes.data || []).map((x) => [x.id, x.location_id]));
+  truncated = lotRows.length >= LIMIT || lineRows.length >= LIMIT || balLines.length >= LIMIT || lotLoc.size >= LIMIT;
   linesByLot = new Map();
   for (const l of lineRows) { if (!linesByLot.has(l.lot_id)) linesByLot.set(l.lot_id, []); linesByLot.get(l.lot_id).push(l); }
   for (const arr of linesByLot.values()) arr.sort((a, b) => a.length_mm - b.length_mm);
@@ -470,6 +544,134 @@ function makeCombo({ id, placeholder, emptyLabel }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
+// VARASTOPAIKAT — apurit ja valitsin (tasainen lista; "ei paikkaa" aina sallittu)
+// ═══════════════════════════════════════════════════════════════════════
+const NO_LOC = '__noloc';
+const locById = (id) => locations.find((l) => l.id === id);
+const locLabel = (id) => { if (!id) return 'Ei paikkaa'; const l = locById(id); return l ? l.name : '(tuntematon paikka)'; };
+const LOC_KEY = 'varasto_last_loc';
+function rememberedLoc() { try { const v = localStorage.getItem(LOC_KEY); return v && locations.some((l) => l.id === v && l.active) ? v : ''; } catch (e) { return ''; } }
+function rememberLoc(v) { try { localStorage.setItem(LOC_KEY, v || ''); } catch (e) { /* ei tallennusta */ } }
+const sameLoc = (a, b) => (a || null) === (b || null);
+// Kappale- ja pituustavaran saldo: locId/lenMm undefined = kaikki
+function balOf(itemId, locId, lenMm) {
+  let s = 0;
+  for (const b of balLines) if (b.item_id === itemId && (locId === undefined || sameLoc(b.location_id, locId)) && (lenMm === undefined || (b.length_mm || null) === (lenMm || null))) s += num(b.qty);
+  return s;
+}
+// Nimikkeen saldo paikoittain [{id ('' = ei paikkaa), qty}], aakkosjärjestyksessä
+function locsOfItem(itemId, lenMm) {
+  const m = new Map();
+  for (const b of balLines) if (b.item_id === itemId && (lenMm === undefined || (b.length_mm || null) === (lenMm || null))) { const k = b.location_id || ''; m.set(k, (m.get(k) || 0) + num(b.qty)); }
+  return [...m.entries()].map(([id, qty]) => ({ id, qty })).filter((x) => x.qty > 0).sort((a, b) => locLabel(a.id).localeCompare(locLabel(b.id), 'fi', { numeric: true }));
+}
+const locsText = (itemId) => locsOfItem(itemId).map((x) => locLabel(x.id) + ': ' + fint.format(x.qty)).join(' · ');
+
+async function createLocation(name) {
+  const n = String(name || '').trim().replace(/\s+/g, ' ');
+  if (n.length < 1 || n.length > 60) return { err: 'Anna paikan nimi (max 60 merkkiä).' };
+  const ex = locations.find((l) => l.name.trim().toLowerCase() === n.toLowerCase());
+  if (ex) return ex.active ? { id: ex.id } : { err: 'Paikka "' + ex.name + '" on poistettu käytöstä — ota se käyttöön välilehdellä "Nimikkeet, laadut ja paikat".' };
+  const { data, error } = await db.from('stock_locations').insert([{ name: n }]).select(); // created_by asetetaan tietokannassa
+  if (error) return { err: dbErrorMsg(error, 'loc') };
+  if (!data || !data[0]) return { err: 'Paikkaa ei tallennettu (oikeusongelma?). Kirjaudu ulos ja sisään.' };
+  locations.push(data[0]);
+  locations.sort((a, b) => a.name.localeCompare(b.name, 'fi', { numeric: true }));
+  renderLocs();
+  return { id: data[0].id, created: true };
+}
+
+// Paikkavalitsin: select + "+ Uusi paikka…" (avaa nimikentän samaan kohtaan)
+function makeLocPicker({ id, value, onchange: cb }) {
+  let cur = value || '';
+  const sel = h('select', { id });
+  const inp = h('input', { type: 'text', maxlength: '60', autocomplete: 'off', placeholder: 'esim. Kylmähalli – hylly 3', 'aria-label': 'Uuden paikan nimi' });
+  const btnOk = h('button', { type: 'button', class: 'btn btn-primary btn-small' }, 'Lisää paikka');
+  const btnNo = h('button', { type: 'button', class: 'btn btn-small' }, 'Peruuta');
+  const msg = h('div', { class: 'hint', style: 'color:var(--err);display:none', role: 'alert' });
+  const box = h('div', { class: 'newloc', style: 'display:none' }, inp, btnOk, btnNo);
+  function build() {
+    const shown = locations.filter((l) => l.active || l.id === cur);
+    sel.replaceChildren(h('option', { value: '' }, '— ei paikkaa —'), ...shown.map((l) => h('option', { value: l.id }, l.name + (l.active ? '' : ' (ei käytössä)'))), h('option', { value: '__new' }, '+ Uusi paikka…'));
+    if (!shown.some((l) => l.id === cur)) cur = '';
+    sel.value = cur;
+  }
+  const closeNew = () => { box.style.display = 'none'; msg.style.display = 'none'; inp.value = ''; };
+  sel.addEventListener('change', () => {
+    if (sel.value === '__new') { box.style.display = 'flex'; inp.focus(); return; }
+    closeNew(); cur = sel.value; if (cb) cb(cur);
+  });
+  let busy = false;
+  async function addNew() {
+    if (busy) return;
+    busy = true; btnOk.disabled = true; msg.style.display = 'none';
+    try {
+      const r = await createLocation(inp.value);
+      if (r.err) { msg.textContent = r.err; msg.style.display = 'block'; return; }
+      cur = r.id; closeNew(); build();
+      if (r.created) showToast('Paikka lisätty', 'success');
+      if (cb) cb(cur);
+    } catch (e) { console.error(e); msg.textContent = 'Paikan lisäys epäonnistui. Yritä uudelleen.'; msg.style.display = 'block'; }
+    finally { busy = false; btnOk.disabled = false; }
+  }
+  btnOk.addEventListener('click', addNew);
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addNew(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); closeNew(); build(); }
+  });
+  btnNo.addEventListener('click', () => { closeNew(); build(); });
+  build();
+  return { el: h('div', null, sel, box, msg), sel, get value() { return cur; }, set value(v) { cur = v || ''; build(); }, refresh: build };
+}
+
+// ── Paikkojen hallinta (Nimikkeet, laadut ja paikat -välilehti) ─────────
+function renderLocs() {
+  const box = $('#locList'); if (!box) return;
+  const cnt = new Map();
+  for (const b of balLines) if (b.location_id) cnt.set(b.location_id, (cnt.get(b.location_id) || 0) + 1);
+  for (const v of lotLoc.values()) cnt.set(v, (cnt.get(v) || 0) + 1);
+  const head = h('div', { class: 'tr head cols-locs' }, h('div', null, 'Paikka'), h('div', { class: 'r' }, 'Rivejä / nippuja'), h('div', null, 'Tila'), h('div', null, ''));
+  if (!locations.length) { box.replaceChildren(head, h('div', { class: 'empty' }, 'Ei vielä varastopaikkoja.')); return; }
+  box.replaceChildren(head, ...locations.map((l) => h('div', { class: 'tr cols-locs' },
+    h('div', { style: 'font-weight:500' }, l.name), h('div', { class: 'r mono' }, String(cnt.get(l.id) || 0)),
+    h('div', { class: l.active ? '' : 'muted' }, l.active ? 'Käytössä' : 'Ei käytössä'),
+    h('div', { style: 'display:flex;gap:8px;justify-content:flex-end' },
+      h('button', { type: 'button', class: 'btn btn-small', onclick: () => renameLoc(l) }, 'Nimeä uudelleen'),
+      h('button', { type: 'button', class: 'btn btn-small', onclick: () => setLocActive(l, !l.active, cnt.get(l.id) || 0) }, l.active ? 'Poista käytöstä' : 'Ota käyttöön')))));
+}
+async function renameLoc(l) {
+  const n = prompt('Paikan uusi nimi:', l.name);
+  if (n === null) return;
+  const name = n.trim().replace(/\s+/g, ' ');
+  if (name.length < 1 || name.length > 60) return showToast('Anna paikan nimi (max 60 merkkiä)', 'error');
+  if (name === l.name) return;
+  const { data, error } = await db.from('stock_locations').update({ name }).eq('id', l.id).select();
+  if (error) return showToast(dbErrorMsg(error, 'loc'), 'error');
+  if (!data || !data[0]) return showToast('Muutos ei onnistunut (oikeusongelma?)', 'error');
+  showToast('Paikka nimetty uudelleen', 'success'); await reloadAndRender();
+}
+async function setLocActive(l, active, used) {
+  if (!active && used && !confirm('Paikassa "' + l.name + '" on vielä tavaraa (' + used + ' riviä/nippua). Poistetaanko paikka käytöstä?\n\nTavara jää paikkaan; sieltä voi edelleen ottaa ja siirtää pois, mutta sinne ei voi kirjata lisää.')) return;
+  const { data, error } = await db.from('stock_locations').update({ active }).eq('id', l.id).select();
+  if (error) return showToast(dbErrorMsg(error, 'loc'), 'error');
+  if (!data || !data[0]) return showToast('Muutos ei onnistunut (oikeusongelma?)', 'error');
+  await reloadAndRender();
+}
+let locSaving = false;
+$('#locForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (locSaving) return;
+  locSaving = true; $('#locSave').disabled = true;
+  try {
+    const r = await createLocation($('#locName').value);
+    if (r.err) return showToast(r.err, 'error');
+    $('#locName').value = '';
+    showToast(r.created ? 'Paikka lisätty' : 'Paikka on jo olemassa', r.created ? 'success' : '');
+    renderInventory();
+  } finally { locSaving = false; $('#locSave').disabled = false; }
+});
+
+// ═══════════════════════════════════════════════════════════════════════
 // NIPUT — lista, suodattimet, haku
 // ═══════════════════════════════════════════════════════════════════════
 function renderFilters() {
@@ -481,10 +683,21 @@ function renderFilters() {
   const box = $('#fGrades');
   const mk = (id, label) => h('button', { type: 'button', class: 'chipbtn', 'aria-pressed': flt.grade === id ? 'true' : 'false', onclick: () => { flt.grade = id; renderLots(); renderFilters(); } }, label);
   box.replaceChildren(mk('', 'Kaikki'), ...grades.filter((g) => g.active).map((g) => mk(g.id, g.name)));
+
+  // Paikkasuodatin: vain paikat joissa on nippuja + "ei paikkaa"
+  const used = new Map(); let noLoc = 0;
+  for (const l of lotRows) { const k = lotLoc.get(l.lot_id); if (k) used.set(k, (used.get(k) || 0) + 1); else noLoc++; }
+  const sel = $('#fLoc');
+  const keys = [...used.keys()].sort((a, b) => locLabel(a).localeCompare(locLabel(b), 'fi', { numeric: true }));
+  sel.replaceChildren(h('option', { value: '' }, 'Kaikki paikat'), ...keys.map((k) => h('option', { value: k }, locLabel(k) + ' (' + used.get(k) + ')')), noLoc ? h('option', { value: NO_LOC }, 'Ei paikkaa (' + noLoc + ')') : null);
+  if (flt.loc && flt.loc !== NO_LOC && !used.has(flt.loc)) flt.loc = '';
+  if (flt.loc === NO_LOC && !noLoc) flt.loc = '';
+  sel.value = flt.loc;
 }
 function lotMatches(l, ignoreLen) {
   if (flt.item && l.item_id !== flt.item) return false;
   if (flt.grade && l.grade_id !== flt.grade) return false;
+  if (flt.loc) { const k = lotLoc.get(l.lot_id) || ''; if (flt.loc === NO_LOC ? k !== '' : k !== flt.loc) return false; }
   if (flt.q && !(String(l.package_no) + ' ' + String(l.note || '')).toLowerCase().includes(flt.q.toLowerCase())) return false;
   if (!ignoreLen && flt.len !== null && !(linesByLot.get(l.lot_id) || []).some((x) => x.length_mm === flt.len)) return false;
   return true;
@@ -527,7 +740,8 @@ function renderLots() {
   if (!rows.length) { list.replaceChildren(head, h('div', { class: 'empty' }, lotRows.length ? 'Ei nippuja valituilla suodattimilla.' : 'Varastossa ei ole vielä nippuja. Lisää ensimmäinen painamalla "+ Uusi nippu".')); return; }
   list.replaceChildren(head, ...rows.map(({ l, all, jm, m3 }) =>
     h('div', { class: 'tr click cols-lots', onclick: () => openLot(l.lot_id) },
-      h('div', null, h('button', { type: 'button', class: 'linkbtn', onclick: (e) => { e.stopPropagation(); openLot(l.lot_id); } }, l.package_no)),
+      h('div', null, h('button', { type: 'button', class: 'linkbtn', onclick: (e) => { e.stopPropagation(); openLot(l.lot_id); } }, l.package_no),
+        lotLoc.get(l.lot_id) ? h('div', { class: 'locs' }, '📍 ' + locLabel(lotLoc.get(l.lot_id))) : null),
       h('div', null, l.item_name),
       h('div', null, l.grade_name || h('span', { class: 'muted' }, '–')),
       h('div', { class: 'chips' }, ...all.map((x) => h('span', { class: 'chip' + (flt.len === null ? '' : x.length_mm === flt.len ? ' hit' : ' dim') }, fLen(x.length_mm) + ' m × ' + x.qty_now))),
@@ -538,6 +752,7 @@ const fItemCombo = makeCombo({ id: 'fItem', placeholder: 'Kaikki nimikkeet', emp
 $('#fItemBox').append(fItemCombo.el);
 fItemCombo.onchange((v) => { flt.item = v; flt.len = null; renderLots(); });
 $('#fSearch').addEventListener('input', (e) => { flt.q = e.target.value.trim(); renderLots(); });
+$('#fLoc').addEventListener('change', (e) => { flt.loc = e.target.value; flt.len = null; renderLots(); });
 $('#newLotBtn').addEventListener('click', () => openNewLot());
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -584,6 +799,7 @@ function openNewLot(preset) {
   const iGrade = h('select', { id: 'nlGrade' }, h('option', { value: '' }, '(ei laatua)'), ...grades.filter((g) => g.active).map((g) => h('option', { value: g.id }, g.name)));
   if (p.gradeId) iGrade.value = p.gradeId;
   const iDate = h('input', { type: 'date', id: 'nlDate', value: p.date || todayLocal() });
+  const iLoc = makeLocPicker({ id: 'nlLoc', value: p.locId !== undefined ? p.locId : rememberedLoc() });
   const iNote = h('textarea', { id: 'nlNote', maxlength: '500', rows: '2' });
   const errBox = h('div', { class: 'banner err', style: 'display:none', role: 'alert' });
   const rowsBox = h('div', null);
@@ -659,6 +875,7 @@ function openNewLot(preset) {
     if (!iItem.value || !UUID_RE.test(iItem.value)) return { err: 'Valitse nimike.' };
     if (iGrade.value && !UUID_RE.test(iGrade.value)) return { err: 'Virheellinen laatu.' };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iDate.value)) return { err: 'Anna saapumispäivä.' };
+    if (iLoc.value && !UUID_RE.test(iLoc.value)) return { err: 'Virheellinen varastopaikka.' };
     const pr = parsedRows();
     if (!pr.length) return { err: 'Lisää vähintään yksi pituus.' };
     const seen = new Set(); const lines = [];
@@ -679,10 +896,11 @@ function openNewLot(preset) {
     try {
       const { data, error } = await db.rpc('stock_receive_lot', {
         p_item_id: iItem.value, p_package_no: v.no, p_grade_id: iGrade.value || null,
-        p_arrived_on: iDate.value, p_note: iNote.value.trim() || null, p_lines: v.lines });
+        p_arrived_on: iDate.value, p_note: iNote.value.trim() || null, p_lines: v.lines, p_location_id: iLoc.value || null });
       if (error) { showErr(dbErrorMsg(error, 'lot')); return; }
       if (!data) { showErr('Nippua ei tallennettu. Yritä uudelleen.'); return; }
-      showToast('Nippu ' + v.no + ' tallennettu', 'success');
+      rememberLoc(iLoc.value);
+      showToast('Nippu ' + v.no + ' tallennettu' + (iLoc.value ? ' paikkaan ' + locLabel(iLoc.value) : ''), 'success');
       await reloadAndRender();
       if (next) { iNo.value = ''; st.rows = []; iNote.value = ''; renderRows(); iNo.focus(); }
       else closeModal();
@@ -697,7 +915,7 @@ function openNewLot(preset) {
     h('div', { class: 'cols2' },
       h('div', { class: 'main', style: 'flex:1 1 300px;max-width:400px' },
         field('Nimike', 'nlItem', iItem.el), field('Nippunumero (toimittajan)', 'nlNo', iNo), field('Laatu', 'nlGrade', iGrade),
-        field('Saapumispäivä', 'nlDate', iDate), field('Huomio (valinnainen)', 'nlNote', iNote)),
+        field('Varastopaikka', 'nlLoc', iLoc.el), field('Saapumispäivä', 'nlDate', iDate), field('Huomio (valinnainen)', 'nlNote', iNote)),
       h('div', { class: 'main', style: 'flex:2 1 460px' },
         h('div', { style: 'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px' }, h('div', { class: 'card-title', style: 'margin:0' }, 'Pituudet ja kappalemäärät'), btnCopy),
         h('div', { class: 'field' }, h('div', { class: 'label' }, 'Pikalisäys pituudella'), quick),
@@ -744,6 +962,7 @@ function openBulkLots() {
   iItem.value = flt.item && avail.some((i) => i.id === flt.item) ? flt.item : avail[0].id;
   const iGrade = h('select', { id: 'bkGrade' }, h('option', { value: '' }, '(ei laatua)'), ...grades.filter((g) => g.active).map((g) => h('option', { value: g.id }, g.name)));
   const iDate = h('input', { type: 'date', id: 'bkDate', value: todayLocal() });
+  const iLoc = makeLocPicker({ id: 'bkLoc', value: rememberedLoc() });
   const iNote = h('textarea', { id: 'bkNote', maxlength: '500', rows: '2' });
   const iLen = h('input', { type: 'text', id: 'bkLen', class: 'mono', inputmode: 'decimal', maxlength: '6', placeholder: 'esim. 4,2' });
   const iQty = h('input', { type: 'text', id: 'bkQty', class: 'mono', inputmode: 'numeric', maxlength: '6', placeholder: 'esim. 242' });
@@ -813,6 +1032,7 @@ function openBulkLots() {
     if (!iItem.value || !UUID_RE.test(iItem.value)) return showErr('Valitse nimike.');
     if (iGrade.value && !UUID_RE.test(iGrade.value)) return showErr('Virheellinen laatu.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iDate.value)) return showErr('Anna saapumispäivä.');
+    if (iLoc.value && !UUID_RE.test(iLoc.value)) return showErr('Virheellinen varastopaikka.');
     if (!st.rows.length) return showErr('Anna nippunumerot (esim. 1309088..1309096).');
     if (st.rows.length > BULK_MAX) return showErr('Liikaa nippuja kerralla (max ' + BULK_MAX + ').');
     for (const r of st.rows) { if (parseLenMm(r.len) === null) return showErr('Anna pituus metreinä (0,1–20 m, esim. 4,2) nipulle ' + r.no + '.'); if (parseQty(r.qty) === null) return showErr('Anna kappalemäärä (kokonaisluku) nipulle ' + r.no + '.'); if (existsAlready(r.no)) return showErr('Nippu ' + r.no + ' on jo varastossa — poista se listalta.'); }
@@ -822,7 +1042,7 @@ function openBulkLots() {
       for (let k = 0; k < work.length && !stop; k++) {
         const r = work[k];
         btnSave.textContent = 'Tallennetaan ' + (k + 1) + ' / ' + work.length + '…';
-        const { data, error } = await db.rpc('stock_receive_lot', { p_item_id: iItem.value, p_package_no: r.no, p_grade_id: iGrade.value || null, p_arrived_on: iDate.value, p_note: iNote.value.trim() || null, p_lines: [{ length_mm: parseLenMm(r.len), qty: parseQty(r.qty) }] });
+        const { data, error } = await db.rpc('stock_receive_lot', { p_item_id: iItem.value, p_package_no: r.no, p_grade_id: iGrade.value || null, p_arrived_on: iDate.value, p_note: iNote.value.trim() || null, p_lines: [{ length_mm: parseLenMm(r.len), qty: parseQty(r.qty) }], p_location_id: iLoc.value || null });
         if (error) {
           failed++; r.err = dbErrorMsg(error, 'lot');
           if (error.code === '42501' || error.code === 'PGRST301') stop = true; // oikeusvirhe: ei jatketa turhaan
@@ -830,6 +1050,7 @@ function openBulkLots() {
         else { saved++; r.done = true; }
       }
       st.rows = st.rows.filter((r) => !r.done);
+      if (saved) rememberLoc(iLoc.value);
       await reloadAndRender();
       if (!failed) { showToast(saved + ' nippua tallennettu', 'success'); closeModal(); return; }
       showErr(saved + ' nippua tallennettu, ' + failed + ' epäonnistui' + (stop ? ' (oikeusvirhe — kirjaudu ulos ja sisään)' : '') + '. Epäonnistuneet ovat edelleen listalla — korjaa ja tallenna uudelleen.');
@@ -839,10 +1060,10 @@ function openBulkLots() {
   });
 
   openModal([
-    dlgHead('Pikasyöttö — monta nippua kerralla', 'Kaikilla nipuilla sama nimike, laatu ja saapumispäivä. Pituuden ja kappalemäärän voi muuttaa nippukohtaisesti riviltä. Nipuissa joissa on monta pituutta: käytä "+ Uusi nippu".'),
+    dlgHead('Pikasyöttö — monta nippua kerralla', 'Kaikilla nipuilla sama nimike, laatu, paikka ja saapumispäivä. Pituuden ja kappalemäärän voi muuttaa nippukohtaisesti riviltä. Nipuissa joissa on monta pituutta: käytä "+ Uusi nippu".'),
     h('div', { class: 'cols2' },
       h('div', { class: 'main', style: 'flex:1 1 300px;max-width:400px' },
-        field('Nimike', 'bkItem', iItem.el), field('Laatu', 'bkGrade', iGrade), field('Saapumispäivä', 'bkDate', iDate), field('Huomio (valinnainen, sama kaikille)', 'bkNote', iNote)),
+        field('Nimike', 'bkItem', iItem.el), field('Laatu', 'bkGrade', iGrade), field('Varastopaikka (sama kaikille)', 'bkLoc', iLoc.el), field('Saapumispäivä', 'bkDate', iDate), field('Huomio (valinnainen, sama kaikille)', 'bkNote', iNote)),
       h('div', { class: 'main', style: 'flex:2 1 460px' },
         field('Nippunumerot', 'bkNos', iNos, 'Väli: 1309088..1309096. Useita: erota rivinvaihdolla, pilkulla tai välilyönnillä.'), parseMsg,
         h('div', { class: 'row' }, field('Pituus (m) — oletus', 'bkLen', iLen), field('Kpl / nippu — oletus', 'bkQty', iQty)),
@@ -975,6 +1196,34 @@ function openLotTopup(lotId, lines, meta) {
   renderRows();
 }
 
+// Koko nippu toiseen paikkaan (kaikki pituudet) — stock_move_lot kirjaa siirtoparit historiaan
+function openLotMove(lotId, meta) {
+  const curLoc = lotLoc.get(lotId) || '';
+  const pk = makeLocPicker({ id: 'mvLoc', value: curLoc });
+  const err = h('div', { class: 'banner err', style: 'display:none', role: 'alert' });
+  const btn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Siirrä');
+  let busy = false;
+  btn.addEventListener('click', async () => {
+    if (busy) return;
+    const fail = (m) => { err.textContent = m; err.style.display = 'block'; };
+    err.style.display = 'none';
+    if (pk.value === curLoc) return fail('Valitse eri paikka kuin nykyinen.');
+    if (pk.value && !UUID_RE.test(pk.value)) return fail('Virheellinen paikka.');
+    busy = true; btn.disabled = true;
+    try {
+      const { error } = await db.rpc('stock_move_lot', { p_lot_id: lotId, p_to_location_id: pk.value || null });
+      if (error) return fail(dbErrorMsg(error, 'move'));
+      showToast('Nippu ' + meta.package_no + ' siirretty: ' + locLabel(pk.value), 'success');
+      await reloadAndRender();
+      closeModal(); closeModal(); openLot(lotId);
+    } catch (e) { console.error(e); fail('Siirto epäonnistui. Yritä uudelleen.'); }
+    finally { busy = false; btn.disabled = false; }
+  });
+  openModal([dlgHead('Siirrä nippu ' + meta.package_no, 'Nyt: ' + locLabel(curLoc) + '. Koko nippu siirtyy (kaikki pituudet); siirto jää historiaan.'),
+    field('Uusi paikka', 'mvLoc', pk.el), err,
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: closeModal }, 'Peruuta'), btn)], { narrow: true });
+}
+
 async function openLot(lotId) {
   if (!UUID_RE.test(String(lotId))) return;
   const sum = lotRows.find((l) => l.lot_id === lotId);
@@ -1008,7 +1257,8 @@ async function openLot(lotId) {
     ...(moves.length ? moves.map((m) => h('div', { class: 'tr cols-hist' },
       h('div', null, fTs(m.created_at)), h('div', { class: 'mono' }, fLen(m.length_mm) + ' m'),
       h('div', { class: 'r mono', style: m.qty < 0 ? 'color:var(--accent-dim)' : '' }, (m.qty > 0 ? '+' : '−') + Math.abs(m.qty) + ' kpl'),
-      h('div', null, REASON_LABEL[m.reason] || m.reason, m.ref ? h('span', { class: 'muted' }, ' · ' + m.ref) : null))) : [h('div', { class: 'empty' }, 'Ei kirjauksia.')])));
+      h('div', null, REASON_LABEL[m.reason] || m.reason, m.ref && m.ref !== 'Siirto' ? h('span', { class: 'muted' }, ' · ' + m.ref) : null,
+        m.location_id || m.reason === 'siirto' ? h('span', { class: 'muted' }, ' · 📍 ' + locLabel(m.location_id)) : null))) : [h('div', { class: 'empty' }, 'Ei kirjauksia.')])));
 
   // ── Nosto-paneeli ──
   const withLen = lines.filter((x) => x.qty_now > 0);
@@ -1093,7 +1343,10 @@ async function openLot(lotId) {
 
   const subParts = [meta.item_name, meta.grade_name, 'saapui ' + fDate(meta.arrived_on)].filter(Boolean);
   const title = h('div', { class: 'dlg-title' }, 'Nippu ', h('span', { class: 'mono', style: 'color:var(--accent-dim)' }, meta.package_no));
-  const head = h('div', { class: 'dlg-head' }, h('div', null, title, h('div', { class: 'dlg-sub' }, subParts.join(' · ')), meta.note ? h('div', { class: 'hint', style: 'margin-top:4px' }, 'Huomio: ' + meta.note) : null),
+  const locRow = h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:6px' },
+    h('span', { style: 'font-weight:500' }, '📍 ' + locLabel(lotLoc.get(lotId))),
+    h('button', { type: 'button', class: 'btn btn-small', onclick: () => openLotMove(lotId, meta) }, 'Siirrä nippu…'));
+  const head = h('div', { class: 'dlg-head' }, h('div', null, title, h('div', { class: 'dlg-sub' }, subParts.join(' · ')), locRow, meta.note ? h('div', { class: 'hint', style: 'margin-top:4px' }, 'Huomio: ' + meta.note) : null),
     h('button', { type: 'button', class: 'x', 'aria-label': 'Sulje', onclick: closeModal }, '×'));
 
   openModal([head, tiles,
@@ -1132,7 +1385,8 @@ function renderPieces() {
   const head = h('div', { class: 'tr head cols-pieces' }, h('div', null, 'Nimike'), h('div', null, 'Yksikkö'), h('div', { class: 'r' }, 'Saldo'), h('div', null, ''));
   if (!list.length) { $('#pieceList').replaceChildren(head, h('div', { class: 'empty' }, pq.trim() || $('#pieceCat').value ? 'Ei hakutuloksia.' : 'Ei kappaletavara-nimikkeitä. Lisää ensimmäinen välilehdellä "Nimikkeet ja laadut" (tyyppi: Kappaletavara).')); return; }
   const row = (i) => h('div', { class: 'tr cols-pieces' },
-    h('div', null, i.name + (i.active ? '' : ' (ei käytössä)')), h('div', null, i.unit), h('div', { class: 'r mono', style: 'font-weight:600' }, fint.format(num(bal.get(i.id)))),
+    h('div', null, h('div', null, i.name + (i.active ? '' : ' (ei käytössä)')), locsText(i.id) ? h('div', { class: 'locs' }, '📍 ' + locsText(i.id)) : null),
+    h('div', null, i.unit), h('div', { class: 'r mono', style: 'font-weight:600' }, fint.format(num(bal.get(i.id)))),
     h('div', { style: 'display:flex;gap:8px;justify-content:flex-end' },
       h('button', { type: 'button', class: 'btn btn-small btn-ghost', disabled: !i.active, onclick: () => openPieceMove(i.id, 'saapuminen') }, '+ Saapuminen'),
       h('button', { type: 'button', class: 'btn btn-small', onclick: () => openPieceMove(i.id, 'myynti') }, '− Nosto')));
@@ -1147,42 +1401,73 @@ function renderPieces() {
   }
   $('#pieceList').replaceChildren(...out);
 }
+// Paikan valinta kirjaukseen: lisäys → mikä tahansa paikka (+ uusi), otto → vain paikat joissa on saldoa.
+function makeMoveLoc(item, idBase, isOut, onChange) {
+  const pk = makeLocPicker({ id: idBase + 'In', value: rememberedLoc(), onchange: () => onChange() });
+  const sOut = h('select', { id: idBase + 'Out' });
+  const lbl = h('label', { class: 'label', for: idBase + 'Out' }, 'Paikka');
+  let built = false;
+  function buildOut() {
+    const ls = locsOfItem(item.id);
+    const cur = sOut.value;
+    sOut.replaceChildren(...(ls.length ? ls.map((x) => h('option', { value: x.id }, locLabel(x.id) + ' — ' + fint.format(x.qty) + ' ' + (item.kind === 'piece' ? item.unit : 'kpl'))) : [h('option', { value: '' }, 'Ei saldoa missään')]));
+    if (built && ls.some((x) => x.id === cur)) sOut.value = cur;
+    else if (ls.length) sOut.value = ls.slice().sort((a, b) => b.qty - a.qty)[0].id; // oletus: paikka jossa eniten
+    built = true;
+  }
+  function sync() { const out = isOut(); pk.el.style.display = out ? 'none' : ''; sOut.style.display = out ? '' : 'none'; lbl.setAttribute('for', out ? idBase + 'Out' : idBase + 'In'); }
+  sOut.addEventListener('change', () => onChange());
+  buildOut(); sync();
+  return {
+    el: h('div', { class: 'field' }, lbl, pk.el, sOut),
+    get value() { return isOut() ? sOut.value : pk.value; },
+    get hasOut() { return locsOfItem(item.id).length > 0; },
+    sync, buildOut, remember() { if (!isOut()) rememberLoc(pk.value); }
+  };
+}
+
 function openPieceMove(itemId, startKey) {
   const item = itemById(itemId); if (!item) return;
-  const bal = () => num((pieceRows.find((p) => p.item_id === itemId) || {}).qty_now);
   const st = { saving: false };
   const reasons = MOVE_REASONS.filter((r) => item.active || r.sign < 0);
   const sReason = h('select', { id: 'pmReason' }, ...reasons.map((r) => h('option', { value: r.key }, r.label)));
-  sReason.value = startKey;
+  sReason.value = reasons.some((r) => r.key === startKey) ? startKey : reasons[0].key;
   const iQty = h('input', { type: 'text', id: 'pmQty', class: 'mono', inputmode: 'numeric', maxlength: '6', style: 'font-size:18px' });
   const iRef = h('input', { type: 'text', id: 'pmRef', maxlength: '100', autocomplete: 'off', placeholder: 'esim. tarjousnumero' });
   const prev = h('div', { class: 'sumbox' });
   const err = h('div', { class: 'banner err', style: 'display:none', role: 'alert' });
   const btn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Kirjaa');
   const curR = () => MOVE_REASONS.find((r) => r.key === sReason.value);
+  const loc = makeMoveLoc(item, 'pmLoc', () => curR().sign < 0, () => upd());
+  const bal = () => balOf(itemId, loc.value || null, null);
   function upd() {
     const q = parseQty(iQty.value), r = curR();
-    if (!q) { prev.replaceChildren(h('div', { class: 'hint' }, 'Saldo nyt'), h('div', { class: 'mono', style: 'font-size:18px' }, fint.format(bal()) + ' ' + item.unit)); return; }
+    const total = balOf(itemId);
+    const where = 'Saldo paikassa ' + locLabel(loc.value) + (total !== bal() ? ' (kaikkiaan ' + fint.format(total) + ')' : '');
+    if (!q) { prev.replaceChildren(h('div', { class: 'hint' }, where), h('div', { class: 'mono', style: 'font-size:18px' }, fint.format(bal()) + ' ' + item.unit)); return; }
     const after = bal() + r.sign * q;
-    prev.replaceChildren(h('div', { class: 'hint' }, 'Saldo'), h('div', { class: 'mono', style: 'font-size:18px' }, fint.format(bal()) + ' → ', h('span', { style: 'font-weight:600;color:' + (after < 0 ? 'var(--err)' : 'var(--accent-dim)') }, fint.format(after) + ' ' + item.unit)));
+    prev.replaceChildren(h('div', { class: 'hint' }, where), h('div', { class: 'mono', style: 'font-size:18px' }, fint.format(bal()) + ' → ', h('span', { style: 'font-weight:600;color:' + (after < 0 ? 'var(--err)' : 'var(--accent-dim)') }, fint.format(after) + ' ' + item.unit)));
   }
-  sReason.addEventListener('input', upd); iQty.addEventListener('input', upd); upd();
+  sReason.addEventListener('input', () => { loc.sync(); upd(); }); iQty.addEventListener('input', upd); upd();
   btn.addEventListener('click', async () => {
     if (st.saving) return;
     err.style.display = 'none';
     const q = parseQty(iQty.value), r = curR();
     const fail = (m) => { err.textContent = m; err.style.display = 'block'; };
     if (q === null) return fail('Anna määrä kokonaislukuna (1 tai enemmän).');
-    if (r.sign < 0 && q > bal()) return fail('Saldo ei riitä: varastossa on ' + fint.format(bal()) + ' ' + item.unit + '.');
+    if (r.sign < 0 && !loc.hasOut) return fail('Nimikkeellä ei ole saldoa missään paikassa.');
+    if (loc.value && !UUID_RE.test(loc.value)) return fail('Virheellinen paikka.');
+    if (r.sign < 0 && q > bal()) return fail('Saldo ei riitä: paikassa ' + locLabel(loc.value) + ' on ' + fint.format(bal()) + ' ' + item.unit + '.');
     st.saving = true; btn.disabled = true;
     try {
-      const res = await insertMovement({ item_id: itemId, qty: r.sign * q, reason: r.db, ref: iRef.value.trim() || null });
+      const res = await insertMovement({ item_id: itemId, location_id: loc.value || null, qty: r.sign * q, reason: r.db, ref: iRef.value.trim() || null });
       if (!res.ok) return fail(res.msg);
+      loc.remember();
       showToast('Kirjattu', 'success'); await reloadAndRender(); closeModal();
     } catch (e) { console.error(e); fail('Kirjaus epäonnistui. Yritä uudelleen.'); }
     finally { st.saving = false; btn.disabled = false; }
   });
-  openModal([dlgHead(item.name, 'Kappaletavara · yksikkö ' + item.unit), field('Tapahtuma', 'pmReason', sReason), field('Määrä', 'pmQty', iQty), field('Viite (valinnainen)', 'pmRef', iRef), prev, err,
+  openModal([dlgHead(item.name, 'Kappaletavara · yksikkö ' + item.unit), field('Tapahtuma', 'pmReason', sReason), loc.el, field('Määrä', 'pmQty', iQty), field('Viite (valinnainen)', 'pmRef', iRef), prev, err,
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: closeModal }, 'Peruuta'), btn)], { narrow: true });
 }
 
@@ -1227,6 +1512,7 @@ function renderLengthItems() {
       h('div', null, h('div', { style: 'font-weight:600;font-size:16px' }, i.name + (i.active ? '' : ' (ei käytössä)')),
         catsEnabled && i.category ? h('div', { class: 'hint' }, i.category) : null,
         h('div', { class: 'mono', style: 'color:var(--accent-dim);font-weight:600' }, fint.format(pcs) + ' kpl · ' + f1.format(jm) + ' jm yhteensä'),
+        locsText(i.id) ? h('div', { class: 'locs' }, '📍 ' + locsText(i.id) + ' kpl') : null,
         ls.length ? h('div', { class: 'chips', style: 'margin-top:6px' }, ...ls.map((r) => h('span', { class: 'chip' + (lenFlt === null ? '' : r.length_mm === lenFlt ? ' hit' : ' dim') }, fLen(r.length_mm) + ' m × ' + fint.format(num(r.qty_now))))) : null),
       h('div', { style: 'display:flex;gap:8px' },
         h('button', { type: 'button', class: 'btn btn-small btn-ghost', disabled: !i.active, onclick: () => openLengthMove(i.id, 'saapuminen') }, '+ Saapuminen'),
@@ -1242,7 +1528,6 @@ function renderLengthItems() {
 function openLengthMove(itemId, startKey) {
   const item = itemById(itemId); if (!item) return;
   const st = { saving: false, rows: [] }; // rows: {len, qty}
-  const curQty = (mm) => { const x = lengthRows.find((r) => r.item_id === itemId && r.length_mm === mm); return x ? num(x.qty_now) : 0; };
   const reasons = MOVE_REASONS.filter((r) => item.active || r.sign < 0);
   const sReason = h('select', { id: 'lmReason' }, ...reasons.map((r) => h('option', { value: r.key }, r.label)));
   sReason.value = reasons.some((r) => r.key === startKey) ? startKey : reasons[0].key;
@@ -1251,6 +1536,8 @@ function openLengthMove(itemId, startKey) {
   const errBox = h('div', { class: 'banner err', style: 'display:none', role: 'alert' });
   const btn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Kirjaa');
   const curR = () => MOVE_REASONS.find((r) => r.key === sReason.value);
+  const loc = makeMoveLoc(item, 'lmLoc', () => curR().sign < 0, () => { buildChips(); upd(); });
+  const curQty = (mm) => balOf(itemId, loc.value || null, mm); // saldo valitussa paikassa
   function renderRows() {
     const head = h('div', { class: 'lenrow head' }, h('div', null, 'Pituus (m)'), h('div', null, 'Kpl'), h('div', { class: 'r' }, 'Nyt → jälkeen'), h('div', { class: 'r m3c' }, 'Jm'), h('div', null));
     const data = st.rows.map((r, idx) => {
@@ -1286,9 +1573,16 @@ function openLengthMove(itemId, startKey) {
     if (!ex) { ex = { len: key, qty: '' }; st.rows.push(ex); renderRows(); }
     if (ex.el) ex.el.iQ.focus();
   }
-  sReason.addEventListener('input', upd);
+  sReason.addEventListener('input', () => { loc.sync(); buildChips(); upd(); });
   const exist = lensOf(itemId);
-  const chipsExist = exist.length ? h('div', { class: 'field' }, h('div', { class: 'label' }, 'Nykyiset mitat'), h('div', { class: 'seg' }, ...exist.map((r) => h('button', { type: 'button', class: 'chipbtn mono', onclick: () => addLen(fLen(r.length_mm)) }, fLen(r.length_mm) + ' · ' + r.qty_now)))) : null;
+  // Nykyiset mitat valitussa paikassa (pikanapit)
+  const chipsExist = h('div', { class: 'field' });
+  function buildChips() {
+    const here = [...new Set(balLines.filter((b) => b.item_id === itemId && sameLoc(b.location_id, loc.value) && b.length_mm).map((b) => b.length_mm))].sort((a, b) => a - b);
+    chipsExist.style.display = here.length ? '' : 'none';
+    chipsExist.replaceChildren(h('div', { class: 'label' }, 'Mitat paikassa ' + locLabel(loc.value)), h('div', { class: 'seg' }, ...here.map((mm) => h('button', { type: 'button', class: 'chipbtn mono', onclick: () => addLen(fLen(mm)) }, fLen(mm) + ' · ' + curQty(mm)))));
+  }
+  buildChips();
   const std = [1, 1.5, 2, 2.5, 3, 4, 5, 6].filter((x) => !exist.some((r) => r.length_mm === Math.round(x * 1000)));
   const chipsStd = h('div', { class: 'field' }, h('div', { class: 'label' }, 'Muu mitta'), h('div', { class: 'seg' }, ...std.map((x) => h('button', { type: 'button', class: 'chipbtn mono', onclick: () => addLen(x.toFixed(1)) }, x.toFixed(1).replace('.', ','))),
     h('button', { type: 'button', class: 'chipbtn', style: 'border-style:dashed;color:var(--accent-dim)', onclick: () => { st.rows.push({ len: '', qty: '' }); renderRows(); const l = st.rows[st.rows.length - 1]; if (l.el) l.el.iL.focus(); } }, '+ oma pituus')));
@@ -1298,6 +1592,8 @@ function openLengthMove(itemId, startKey) {
     showErr('');
     const r = curR();
     if (!st.rows.length) return showErr('Lisää vähintään yksi mitta.');
+    if (r.sign < 0 && !loc.hasOut) return showErr('Nimikkeellä ei ole saldoa missään paikassa.');
+    if (loc.value && !UUID_RE.test(loc.value)) return showErr('Virheellinen paikka.');
     const seen = new Set(), out = [];
     for (const x of st.rows) {
       const mm = parseLenMm(x.len), q = parseQty(x.qty);
@@ -1305,19 +1601,20 @@ function openLengthMove(itemId, startKey) {
       if (q === null) return showErr('Anna kappalemäärä (kokonaisluku, 1 tai enemmän) jokaiselle mitalle.');
       if (seen.has(mm)) return showErr('Sama mitta (' + fLen(mm) + ' m) on kahdesti.');
       seen.add(mm);
-      if (r.sign < 0 && q > curQty(mm)) return showErr('Saldo ei riitä: mittaa ' + fLen(mm) + ' m on varastossa ' + curQty(mm) + ' kpl.');
-      out.push({ item_id: itemId, length_mm: mm, qty: r.sign * q, reason: r.db, ref: iRef.value.trim() || null });
+      if (r.sign < 0 && q > curQty(mm)) return showErr('Saldo ei riitä: mittaa ' + fLen(mm) + ' m on paikassa ' + locLabel(loc.value) + ' ' + curQty(mm) + ' kpl.');
+      out.push({ item_id: itemId, length_mm: mm, location_id: loc.value || null, qty: r.sign * q, reason: r.db, ref: iRef.value.trim() || null });
     }
     st.saving = true; btn.disabled = true;
     try {
       const { data, error } = await db.from('stock_movements').insert(out).select();
       if (error) return showErr(dbErrorMsg(error, 'move'));
       if (!data || data.length !== out.length) return showErr('Kirjausta ei tallennettu kokonaan (oikeusongelma?). Tarkista saldo ja yritä uudelleen.');
+      loc.remember();
       showToast('Kirjattu', 'success'); await reloadAndRender(); closeModal();
     } catch (e) { console.error(e); showErr('Kirjaus epäonnistui. Tarkista saldo ja yritä uudelleen.'); }
     finally { st.saving = false; btn.disabled = false; }
   });
-  openModal([dlgHead(item.name, 'Pituustavara · mitta + kpl'), field('Tapahtuma', 'lmReason', sReason), chipsExist, chipsStd, h('div', { class: 'sdl' }, rowsBox), sumBox,
+  openModal([dlgHead(item.name, 'Pituustavara · mitta + kpl'), field('Tapahtuma', 'lmReason', sReason), loc.el, chipsExist, chipsStd, h('div', { class: 'sdl' }, rowsBox), sumBox,
     field('Viite (valinnainen)', 'lmRef', iRef), errBox,
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: closeModal }, 'Peruuta'), btn)]);
   renderRows();
@@ -1330,13 +1627,10 @@ function openLengthMove(itemId, startKey) {
 let retiring = false;
 async function retireItem(item) {
   if (retiring || !item || !UUID_RE.test(String(item.id))) return;
-  const rows = [];
-  if (item.kind === 'piece') {
-    const q = num((pieceRows.find((p) => p.item_id === item.id) || {}).qty_now);
-    if (q > 0) rows.push({ item_id: item.id, qty: -q, reason: 'korjaus', ref: 'Nimikkeen poisto' });
-  } else if (item.kind === 'length_piece') {
-    for (const r of lensOf(item.id)) rows.push({ item_id: item.id, length_mm: r.length_mm, qty: -num(r.qty_now), reason: 'korjaus', ref: 'Nimikkeen poisto' });
-  } else return;
+  if (item.kind !== 'piece' && item.kind !== 'length_piece') return;
+  // Jokainen saldorivi (paikka × pituus) kirjataan erikseen pois
+  const rows = balLines.filter((b) => b.item_id === item.id && num(b.qty) > 0)
+    .map((b) => ({ item_id: item.id, length_mm: item.kind === 'length_piece' ? b.length_mm : null, location_id: b.location_id || null, qty: -num(b.qty), reason: 'korjaus', ref: 'Nimikkeen poisto' }));
   const pcs = rows.reduce((a, r) => a - r.qty, 0);
   const msg = pcs > 0 ? `Nimikkeellä "${item.name}" on vielä saldoa ${fint.format(pcs)} kpl. Poistetaanko nimike ja kirjataanko saldo pois?\n\nKirjaushistoria säilyy tietokannassa.` : `Poistetaanko nimike "${item.name}"?\n\nKirjaushistoria säilyy tietokannassa.`;
   if (!confirm(msg)) return;
@@ -1357,6 +1651,337 @@ async function retireItem(item) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
+// INVENTAARIO — paikka edellä: valitse paikka → hae tuote → laskettu määrä (stock_count)
+// Laskettu määrä KORVAA paikan saldon: tietokanta kirjaa erotuksen 'korjaus'-rivinä (viite "Inventaario kk/vvvv").
+// Hinnaston tuote jolla ei vielä ole varastonimikettä → stock_item_for_product luo sen ensimmäisellä laskennalla.
+// ═══════════════════════════════════════════════════════════════════════
+const invRef = () => { const d = new Date(); return 'Inventaario ' + (d.getMonth() + 1) + '/' + d.getFullYear(); };
+let invLoc = null;          // paikkavalitsin (luodaan käynnistyksessä)
+let invShown = [], invExact = false;
+let lastSaved = '';         // juuri laskettu nimike (vihreä välähdys)
+const invBusy = new Set();
+let productsLoading = null;
+async function loadProducts() {
+  if (productsLoading) return productsLoading;
+  productsLoading = (async () => {
+    try {
+      const r = await fetchAllProducts('id,code,name,unit,category,status,active,pricing_model,supplier_code,barcode');
+      if (r.error) { console.error('products', r.error); showToast('Hinnaston haku epäonnistui — haku näyttää vain varaston nimikkeet. Lataa sivu uudelleen.', 'error'); products = []; }
+      else products = r.data || [];
+    } finally { productsLoading = null; }
+    renderInventory();
+  })();
+  return productsLoading;
+}
+function parseCount(s) { const t = String(s).trim(); if (!/^\d{1,6}$/.test(t)) return null; const n = parseInt(t, 10); return n <= 100000 ? n : null; }
+function parseCost(s) { const t = String(s).trim().replace(/\s/g, ''); if (!t) return { v: null }; if (!/^\d{1,8}([.,]\d{1,4})?$/.test(t)) return { err: true }; return { v: Number(t.replace(',', '.')) }; }
+
+// Hakulista: hinnaston tuotteet (+ niiden varastonimike) ja varaston omat nimikkeet
+function invEntries() {
+  const out = [], seen = new Set();
+  const byProduct = new Map(items.filter((i) => i.product_id).map((i) => [i.product_id, i]));
+  for (const p of products || []) {
+    if (!p.name || p.pricing_model === 'assembly') continue;
+    const it = byProduct.get(p.id) || null;
+    const mode = stockModeOf(p);
+    if (!it && (mode === 'none' || mode === 'lot_length')) continue; // nipputavara inventoidaan varaston nippunimikkeinä
+    if (it) seen.add(it.id);
+    const kind = it ? it.kind : (mode === 'length_piece' && lengthEnabled ? 'length_piece' : 'piece');
+    out.push({ key: 'p:' + p.id, product: p, item: it, kind, name: p.name, code: p.code || '', cat: p.category || '',
+      unit: (it && it.unit) || String(p.unit || 'kpl').trim().slice(0, 10) || 'kpl',
+      search: [p.code, p.name, p.supplier_code, p.barcode, p.category, it && it.name].filter(Boolean).join(' '),
+      exact: [p.code, p.supplier_code, p.barcode].filter(Boolean).map((x) => String(x).trim().toLowerCase()),
+      note: p.active === false || p.status === 'hidden' ? 'piilotettu hinnastossa' : (p.status === 'stock_only' ? 'vain varasto' : '') });
+  }
+  for (const i of items) if (!seen.has(i.id)) out.push({ key: 'i:' + i.id, product: null, item: i, kind: i.kind, name: i.name, code: '', cat: i.category || '', unit: i.unit,
+    search: [i.name, i.supplier_code, i.category].filter(Boolean).join(' '), exact: i.supplier_code ? [String(i.supplier_code).trim().toLowerCase()] : [],
+    note: i.product_id ? '' : 'varaston oma nimike' });
+  // käytöstä poistetut vain jos niillä on vielä saldoa
+  return out.filter((e) => !e.item || e.item.active || (e.kind !== 'lot_length' && balOf(e.item.id) > 0));
+}
+function invSearch(q) {
+  const t = q.trim(); if (!t) return { list: [], exact: false };
+  const all = invEntries();
+  const ex = all.filter((e) => e.exact.includes(t.toLowerCase()));
+  if (ex.length) return { list: ex, exact: true };
+  const nt = normTxt(t);
+  const list = all.filter((e) => matchesQuery(e.search, t))
+    .sort((a, b) => (normTxt(a.name).startsWith(nt) ? 0 : 1) - (normTxt(b.name).startsWith(nt) ? 0 : 1) || a.name.localeCompare(b.name, 'fi', { numeric: true }));
+  return { list: list.slice(0, 40), exact: false, more: list.length > 40 };
+}
+async function ensureItem(e) {
+  if (e.item) return { id: e.item.id };
+  const { data, error } = await db.rpc('stock_item_for_product', { p_product_id: e.product.id, p_kind: e.kind === 'length_piece' ? 'length_piece' : 'piece' });
+  if (error) return { err: dbErrorMsg(error, 'item') };
+  if (!data || !UUID_RE.test(String(data))) return { err: 'Varastonimikettä ei saatu luotua (oikeusongelma?). Kirjaudu ulos ja sisään.' };
+  return { id: String(data), created: true };
+}
+function invAct(e) { // Enter hakukentässä / viivakoodi → siirry laskentaan
+  if (e.kind === 'lot_length') { if (e.item && e.item.active) openNewLot({ itemId: e.item.id, locId: invLoc.value }); }
+  else if (e.kind === 'length_piece') openLengthCount(e);
+  else if (e._input) { e._input.focus(); e._input.select(); }
+}
+const invHead = () => h('div', { class: 'tr head cols-inv' }, h('div', null, 'Tuote'), h('div', null, 'Tyyppi'), h('div', { class: 'r' }, 'Nyt tässä paikassa'), h('div', { class: 'r' }, 'Laskettu'));
+function invRow(e, flash) {
+  const loc = invLoc ? invLoc.value : '';
+  const nameCell = h('div', null, h('div', { style: 'font-weight:500' }, e.name),
+    h('div', { class: 'hint' }, [e.code, e.cat, e.note, e.item && !e.item.active ? 'ei käytössä' : ''].filter(Boolean).join(' · ')),
+    e.item && locsText(e.item.id) ? h('div', { class: 'locs' }, '📍 ' + locsText(e.item.id)) : null);
+  let nowCell, act;
+  if (e.kind === 'lot_length') {
+    const lots = e.item ? lotRows.filter((l) => l.item_id === e.item.id && sameLoc(lotLoc.get(l.lot_id), loc)) : [];
+    nowCell = h('div', { class: 'r mono' }, lots.length + (lots.length === 1 ? ' nippu' : ' nippua'));
+    act = h('div', { class: 'invcount' }, h('button', { type: 'button', class: 'btn btn-small btn-ghost', disabled: !(e.item && e.item.active), onclick: () => openNewLot({ itemId: e.item.id, locId: loc }) }, '+ Nippu tähän paikkaan'));
+  } else if (e.kind === 'length_piece') {
+    nowCell = h('div', { class: 'r mono', style: 'font-weight:600' }, fint.format(e.item ? balOf(e.item.id, loc || null) : 0) + ' kpl');
+    act = h('div', { class: 'invcount' }, h('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: () => openLengthCount(e) }, 'Laske mitoittain…'));
+  } else {
+    nowCell = h('div', { class: 'r mono', style: 'font-weight:600' }, fint.format(e.item ? balOf(e.item.id, loc || null, null) : 0) + ' ' + e.unit);
+    const inp = h('input', { type: 'text', inputmode: 'numeric', maxlength: '6', autocomplete: 'off', 'aria-label': 'Laskettu määrä: ' + e.name, placeholder: 'laskettu' });
+    const btn = h('button', { type: 'button', class: 'btn btn-small btn-primary' }, 'Tallenna');
+    const go = () => saveCount(e, inp, btn);
+    btn.addEventListener('click', go);
+    inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); go(); } });
+    act = h('div', { class: 'invcount' }, inp, btn);
+    e._input = inp;
+  }
+  return h('div', { class: 'tr cols-inv' + (flash ? ' flash' : '') }, nameCell, h('div', null, KIND_LABEL[e.kind] || e.kind), nowCell, act);
+}
+async function saveCount(e, inp, btn) {
+  if (invBusy.has(e.key)) return;
+  const q = parseCount(inp.value);
+  if (q === null) { inp.classList.add('invalid'); showToast('Anna laskettu määrä kokonaislukuna (0 tai enemmän)', 'error'); inp.focus(); return; }
+  inp.classList.remove('invalid');
+  const loc = invLoc.value || null;
+  if (loc && !UUID_RE.test(loc)) return showToast('Virheellinen paikka — valitse paikka uudelleen', 'error');
+  invBusy.add(e.key); btn.disabled = true; inp.disabled = true;
+  try {
+    const it = await ensureItem(e);
+    if (it.err) return showToast(it.err, 'error');
+    const { data, error } = await db.rpc('stock_count', { p_item_id: it.id, p_location_id: loc, p_counted_qty: q, p_ref: invRef() });
+    if (error) return showToast(dbErrorMsg(error, 'move'), 'error');
+    const d = data || {}, diff = num(d.diff);
+    showToast(e.name + ' · ' + locLabel(loc) + ': ' + fint.format(num(d.before)) + ' → ' + fint.format(num(d.counted)) + ' ' + e.unit + (diff ? ' (' + (diff > 0 ? '+' : '−') + fint.format(Math.abs(diff)) + ')' : ' (ei muutosta)'), 'success');
+    lastSaved = it.id;
+    await reloadAndRender();
+    const s = $('#invSearch'); s.focus(); s.select();
+  } catch (err) { console.error(err); showToast('Tallennus epäonnistui. Yritä uudelleen.', 'error'); }
+  finally { invBusy.delete(e.key); btn.disabled = false; inp.disabled = false; }
+}
+function renderInventory() {
+  if (!invLoc) return;
+  invLoc.refresh();
+  const loc = invLoc.value;
+  const q = $('#invSearch').value;
+  let res;
+  if (!q.trim()) { invShown = []; invExact = false; res = [h('div', { class: 'empty' }, 'Kirjoita hakusana: nimi, koodi, toimittajan tuotenumero tai EAN.' + (products === null ? ' (Hinnastoa ladataan…)' : ''))]; }
+  else {
+    const r = invSearch(q);
+    invShown = r.list; invExact = r.exact;
+    res = r.list.length ? r.list.map((e) => invRow(e, false)) : [h('div', { class: 'empty' }, h('div', null, 'Ei hakutuloksia.' + (products === null ? ' (Hinnastoa ladataan vielä…)' : '')),
+      h('button', { type: 'button', class: 'btn btn-ghost', style: 'margin-top:10px', onclick: () => openInvNewItem(q.trim()) }, '+ Luo uusi nimike "' + q.trim().slice(0, 40) + '"'))];
+    if (r.more) res.push(h('div', { class: 'empty' }, 'Näytetään 40 ensimmäistä — tarkenna hakua.'));
+  }
+  $('#invResults').replaceChildren(invHead(), ...res);
+
+  $('#invHereTitle').textContent = 'Tässä paikassa nyt: ' + locLabel(loc);
+  const byItem = new Map(invEntries().filter((e) => e.item).map((e) => [e.item.id, e]));
+  const ids = [...new Set(balLines.filter((b) => sameLoc(b.location_id, loc)).map((b) => b.item_id))];
+  const here = ids.map((id) => byItem.get(id)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'fi', { numeric: true }));
+  const lotsHere = lotRows.filter((l) => sameLoc(lotLoc.get(l.lot_id), loc));
+  const rows = here.map((e) => invRow(Object.assign({}, e), e.item.id === lastSaved));
+  const lotEls = lotsHere.map((l) => h('div', { class: 'tr click cols-inv', onclick: () => openLot(l.lot_id) },
+    h('div', null, h('div', { style: 'font-weight:500' }, 'Nippu ' + l.package_no), h('div', { class: 'hint' }, [l.item_name, l.grade_name].filter(Boolean).join(' · '))),
+    h('div', null, 'Nippu'), h('div', { class: 'r mono' }, fint.format(num(l.pcs_now)) + ' kpl · ' + f1.format(num(l.jm_now)) + ' jm'),
+    h('div', { class: 'invcount' }, h('button', { type: 'button', class: 'btn btn-small', onclick: (ev) => { ev.stopPropagation(); openLot(l.lot_id); } }, 'Avaa'))));
+  $('#invHere').replaceChildren(invHead(), ...(rows.length || lotEls.length ? [...rows, ...lotEls] : [h('div', { class: 'empty' }, 'Tässä paikassa ei ole vielä mitään.')]));
+  for (const el of document.querySelectorAll('#invHere .flash')) setTimeout(() => el.classList.remove('flash'), 1800);
+  lastSaved = '';
+}
+$('#invSearch').addEventListener('input', () => renderInventory());
+$('#invSearch').addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter') return;
+  ev.preventDefault();
+  const t = ev.target.value.trim(); if (!t) return;
+  if (invShown.length === 1 || (invExact && invShown.length)) invAct(invShown[0]);
+  else if (!invShown.length && products !== null) openInvNewItem(t); // tuntematon EAN/nimi → uusi nimike
+});
+$('#invNewItem').addEventListener('click', () => openInvNewItem($('#invSearch').value.trim()));
+
+// Pituustavaran laskenta mitoittain tässä paikassa (jokainen mitta oma stock_count)
+function openLengthCount(e) {
+  const loc = invLoc.value || null;
+  const itemId0 = e.item ? e.item.id : null;
+  const nowAt = (mm) => (itemId0 ? balOf(itemId0, loc, mm) : 0);
+  const here = itemId0 ? [...new Set(balLines.filter((b) => b.item_id === itemId0 && sameLoc(b.location_id, loc) && b.length_mm).map((b) => b.length_mm))].sort((a, b) => a - b) : [];
+  const st = { saving: false, rows: here.map((mm) => ({ len: fLen(mm), qty: '', fixed: true })) };
+  const rowsBox = h('div', null);
+  const errBox = h('div', { class: 'banner err', style: 'display:none', role: 'alert' });
+  const btn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Tallenna laskenta');
+  function showErr(m) { errBox.textContent = m; errBox.style.display = m ? 'block' : 'none'; if (m) errBox.scrollIntoView({ block: 'nearest' }); }
+  function renderRows() {
+    const head = h('div', { class: 'lenrow cnt head' }, h('div', null, 'Pituus (m)'), h('div', { class: 'r' }, 'Nyt'), h('div', null, 'Laskettu kpl'), h('div', { class: 'r' }, 'Jm'), h('div', null));
+    const data = st.rows.map((r, idx) => {
+      const iL = h('input', { type: 'text', class: 'mono', inputmode: 'decimal', maxlength: '6', value: r.len, readonly: r.fixed, 'aria-label': 'Pituus, rivi ' + (idx + 1), placeholder: 'esim. 2,5', oninput: (ev) => { r.len = ev.target.value; upd(); } });
+      const iQ = h('input', { type: 'text', class: 'mono', inputmode: 'numeric', maxlength: '6', value: r.qty, 'aria-label': 'Laskettu, rivi ' + (idx + 1), placeholder: 'kpl', oninput: (ev) => { r.qty = ev.target.value; upd(); } });
+      iQ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); const nx = st.rows[idx + 1]; if (nx && nx.el) nx.el.iQ.focus(); else btn.click(); } });
+      const nC = h('div', { class: 'r mono' }), jC = h('div', { class: 'r mono' });
+      r.el = { iL, iQ, nC, jC };
+      return h('div', { class: 'lenrow cnt' }, iL, nC, iQ, jC, r.fixed ? h('div', null) : h('button', { type: 'button', class: 'x', style: 'font-size:22px', 'aria-label': 'Poista rivi ' + (idx + 1), onclick: () => { st.rows.splice(idx, 1); renderRows(); } }, '×'));
+    });
+    rowsBox.replaceChildren(...(st.rows.length ? [head, ...data] : [h('div', { class: 'empty' }, 'Tässä paikassa ei ole vielä tätä tuotetta. Valitse mitta alta tai "+ oma pituus".')]));
+    upd();
+  }
+  function upd() {
+    for (const r of st.rows) {
+      if (!r.el) continue;
+      const mm = parseLenMm(r.len), q = parseCount(r.qty);
+      r.el.iL.classList.toggle('invalid', !!r.len && mm === null); r.el.iQ.classList.toggle('invalid', !!r.qty && q === null);
+      r.el.nC.textContent = mm ? fint.format(nowAt(mm)) : '–';
+      r.el.jC.textContent = mm && q !== null ? f1.format((mm * q) / 1000) : '–';
+    }
+  }
+  function addLen(mmStr) {
+    const key = String(mmStr).replace('.', ',');
+    let ex = st.rows.find((r) => parseLenMm(r.len) === parseLenMm(key));
+    if (!ex) { ex = { len: key, qty: '' }; st.rows.push(ex); renderRows(); }
+    if (ex.el) ex.el.iQ.focus();
+  }
+  const std = [1, 1.5, 2, 2.5, 3, 4, 5, 6].filter((x) => !here.includes(Math.round(x * 1000)));
+  const chips = h('div', { class: 'field' }, h('div', { class: 'label' }, 'Lisää mitta'), h('div', { class: 'seg' }, ...std.map((x) => h('button', { type: 'button', class: 'chipbtn mono', onclick: () => addLen(x.toFixed(1)) }, x.toFixed(1).replace('.', ','))),
+    h('button', { type: 'button', class: 'chipbtn', style: 'border-style:dashed;color:var(--accent-dim)', onclick: () => { st.rows.push({ len: '', qty: '' }); renderRows(); const l = st.rows[st.rows.length - 1]; if (l.el) l.el.iL.focus(); } }, '+ oma pituus')));
+  btn.addEventListener('click', async () => {
+    if (st.saving) return;
+    showErr('');
+    const seen = new Set(), work = [];
+    for (const r of st.rows) {
+      const mm = parseLenMm(r.len);
+      if (mm === null) return showErr('Tarkista pituudet (0,1–20 m, esim. 2,5).');
+      if (seen.has(mm)) return showErr('Sama mitta (' + fLen(mm) + ' m) on kahdesti.');
+      seen.add(mm);
+      if (!String(r.qty).trim()) { if (r.fixed) continue; return showErr('Anna laskettu määrä mitalle ' + fLen(mm) + ' m (tai poista rivi).'); }
+      const q = parseCount(r.qty);
+      if (q === null) return showErr('Laskettu määrä pitää olla kokonaisluku (0 tai enemmän): ' + fLen(mm) + ' m.');
+      work.push({ r, mm, q });
+    }
+    if (!work.length) return showErr('Anna vähintään yhdelle mitalle laskettu määrä.');
+    st.saving = true; btn.disabled = true;
+    let done = 0;
+    try {
+      const it = await ensureItem(e);
+      if (it.err) return showErr(it.err);
+      for (const w of work) {
+        btn.textContent = 'Tallennetaan ' + (done + 1) + ' / ' + work.length + '…';
+        const { error } = await db.rpc('stock_count', { p_item_id: it.id, p_location_id: loc, p_counted_qty: w.q, p_length_mm: w.mm, p_ref: invRef() });
+        if (error) { st.rows = st.rows.filter((r) => !r.done); await reloadAndRender(); renderRows(); return showErr((done ? done + ' mittaa tallennettiin, sitten virhe: ' : '') + dbErrorMsg(error, 'move')); }
+        w.r.done = true; done++;
+      }
+      lastSaved = it.id;
+      showToast(e.name + ' · ' + locLabel(loc) + ': ' + done + (done === 1 ? ' mitta' : ' mittaa') + ' tallennettu', 'success');
+      await reloadAndRender(); closeModal();
+      const s = $('#invSearch'); s.focus(); s.select();
+    } catch (err) { console.error(err); showErr('Tallennus keskeytyi (' + done + ' mittaa ehti tallentua). Tarkista saldo.'); await reloadAndRender(); }
+    finally { st.saving = false; btn.disabled = false; btn.textContent = 'Tallenna laskenta'; }
+  });
+  openModal([dlgHead(e.name, 'Pituustavaran laskenta · paikka: ' + locLabel(loc)),
+    h('div', { class: 'hint' }, 'Kirjoita jokaiselle mitalle laskettu kappalemäärä. Määrä korvaa mitan saldon tässä paikassa. Mitat joihin et kirjoita mitään jäävät ennalleen — kirjoita 0, jos mittaa ei enää ole.'),
+    h('div', { class: 'sdl' }, rowsBox), chips, errBox,
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: closeModal }, 'Peruuta'), btn)]);
+  renderRows();
+  const first = st.rows[0]; if (first && first.el) first.el.iQ.focus();
+}
+
+// Uusi nimike kesken inventaarion (Sanna). Kappale- ja pituustavara → myös hinnastoon (stock_create_item).
+function openInvNewItem(prefill) {
+  const pre = String(prefill || '').trim();
+  const isEan = /^\d{8,14}$/.test(pre);
+  const stockCats = categories.filter((c) => c.active && c.stock_mode && c.stock_mode !== 'none' && (c.stock_mode !== 'length_piece' || lengthEnabled));
+  if (!catsEnabled || !stockCats.length) { showToast('Kategorioita ei löydy — lisää nimike välilehdellä "Nimikkeet, laadut ja paikat"', 'error'); return; }
+  const iName = h('input', { type: 'text', id: 'nnName', maxlength: '80', autocomplete: 'off', value: isEan ? '' : pre.slice(0, 80), placeholder: 'esim. Kansiruuvi 5x70 / 250 kpl' });
+  const sCat = h('select', { id: 'nnCat' }, h('option', { value: '' }, '— valitse kategoria —'), ...stockCats.map((c) => h('option', { value: c.name }, c.name + ' · ' + (KIND_LABEL[c.stock_mode] || c.stock_mode))));
+  const kindInfo = h('div', { class: 'hint' });
+  const iUnit = h('input', { type: 'text', id: 'nnUnit', maxlength: '10', value: 'kpl' });
+  const iSup = h('input', { type: 'text', id: 'nnSup', class: 'mono', maxlength: '60', autocomplete: 'off' });
+  const iEan = h('input', { type: 'text', id: 'nnEan', class: 'mono', inputmode: 'numeric', maxlength: '14', autocomplete: 'off', value: isEan ? pre : '' });
+  const iCost = h('input', { type: 'text', id: 'nnCost', class: 'mono', inputmode: 'decimal', maxlength: '14', placeholder: 'saa jäädä tyhjäksi' });
+  const costLbl = h('label', { class: 'label', for: 'nnCost' }, 'Ostohinta alv 0');
+  const iW = h('input', { type: 'text', inputmode: 'numeric', id: 'nnW', maxlength: '4', class: 'mono', placeholder: 'leveys', 'aria-label': 'Aihion leveys mm' });
+  const iT = h('input', { type: 'text', inputmode: 'numeric', id: 'nnT', maxlength: '4', class: 'mono', placeholder: 'paksuus', 'aria-label': 'Aihion paksuus mm' });
+  const iFW = h('input', { type: 'text', inputmode: 'numeric', id: 'nnFW', maxlength: '4', class: 'mono', placeholder: 'leveys', 'aria-label': 'Valmis leveys mm' });
+  const iFT = h('input', { type: 'text', inputmode: 'numeric', id: 'nnFT', maxlength: '4', class: 'mono', placeholder: 'paksuus', 'aria-label': 'Valmis paksuus mm' });
+  const unitWrap = field('Yksikkö', 'nnUnit', iUnit);
+  const eanWrap = field('EAN-koodi (valinnainen)', 'nnEan', iEan);
+  const lotWrap = h('div', { class: 'row' },
+    h('div', { class: 'field', style: 'flex:1 1 200px' }, h('div', { class: 'label' }, 'Aihiomitta (mm)'), h('div', { style: 'display:flex;gap:8px;align-items:center' }, iW, h('span', { 'aria-hidden': 'true' }, '×'), iT)),
+    h('div', { class: 'field', style: 'flex:1 1 200px' }, h('div', { class: 'label' }, 'Valmis mitta (valinnainen)'), h('div', { style: 'display:flex;gap:8px;align-items:center' }, iFW, h('span', { 'aria-hidden': 'true' }, '×'), iFT)));
+  const errBox = h('div', { class: 'banner err', style: 'display:none', role: 'alert' });
+  const btn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Luo nimike');
+  const mode = () => { const c = categories.find((x) => x.name === sCat.value); return c ? c.stock_mode : ''; };
+  function sync() {
+    const m = mode();
+    kindInfo.textContent = m === 'piece' ? 'Kappaletavara — luodaan samalla hinnastoon (tila "vain varasto", koodi kategorian väliltä). Tuomo voi asettaa myyntihinnan myöhemmin.'
+      : m === 'length_piece' ? 'Pituustavara (mitta + kpl) — luodaan samalla hinnastoon (tila "vain varasto"). Lasketaan mitoittain.'
+      : m === 'lot_length' ? 'Nipputavara — jää varaston omaksi nimikkeeksi. Niput kirjataan nippunumeroineen (seuraavaksi aukeaa "Uusi nippu").' : '';
+    unitWrap.style.display = m === 'piece' ? '' : 'none';
+    eanWrap.style.display = m === 'lot_length' ? 'none' : '';
+    lotWrap.style.display = m === 'lot_length' ? 'flex' : 'none';
+    costLbl.textContent = 'Ostohinta alv 0 ' + (m === 'lot_length' ? '(€/m³)' : m === 'length_piece' ? '(€/jm)' : '(€/yksikkö)');
+  }
+  sCat.addEventListener('change', sync); sync();
+  function showErr(m) { errBox.textContent = m; errBox.style.display = m ? 'block' : 'none'; if (m) errBox.scrollIntoView({ block: 'nearest' }); }
+  let busy = false;
+  btn.addEventListener('click', async () => {
+    if (busy) return;
+    showErr('');
+    const name = iName.value.trim().replace(/\s+/g, ' '), m = mode();
+    if (name.length < 1 || name.length > 80) return showErr('Anna nimikkeelle nimi (max 80 merkkiä).');
+    if (!m) return showErr('Valitse kategoria.');
+    const unit = m === 'piece' ? iUnit.value.trim() : m === 'length_piece' ? 'jm' : 'kpl'; // pituustavara hinnoitellaan €/jm
+    if (unit.length < 1 || unit.length > 10) return showErr('Anna yksikkö (esim. kpl, pkt, rll).');
+    const cost = parseCost(iCost.value);
+    if (cost.err) return showErr('Tarkista ostohinta (esim. 12,50).');
+    const sup = iSup.value.trim();
+    if (sup.length > 60) return showErr('Toimittajan tuotenumero on liian pitkä.');
+    const ean = m === 'lot_length' ? '' : iEan.value.trim();
+    if (ean && !/^\d{8,14}$/.test(ean)) return showErr('EAN-koodissa pitää olla 8–14 numeroa.');
+    let w = null, t = null, fw = null, ft = null;
+    if (m === 'lot_length') {
+      w = parseDim(iW.value); t = parseDim(iT.value);
+      if (w === null || t === null) return showErr('Anna aihion leveys ja paksuus millimetreinä (1–1000).');
+      fw = iFW.value.trim() ? parseDim(iFW.value) : null; ft = iFT.value.trim() ? parseDim(iFT.value) : null;
+      if ((iFW.value.trim() && fw === null) || (iFT.value.trim() && ft === null)) return showErr('Tarkista valmis mitta (1–1000 mm).');
+    }
+    busy = true; btn.disabled = true;
+    try {
+      const { data, error } = await db.rpc('stock_create_item', { p_name: name, p_category: sCat.value, p_unit: unit, p_kind: null,
+        p_supplier_code: sup || null, p_barcode: ean || null, p_unit_cost: cost.v, p_width_mm: w, p_thickness_mm: t });
+      if (error) return showErr(dbErrorMsg(error, 'item'));
+      const d = data || {};
+      if (!d.item_id) return showErr('Nimikettä ei luotu (oikeusongelma?). Kirjaudu ulos ja sisään.');
+      if (m === 'lot_length' && (fw || ft)) {
+        const { error: e2 } = await db.from('stock_items').update({ finished_width_mm: fw, finished_thickness_mm: ft }).eq('id', d.item_id).select();
+        if (e2) showToast('Nimike luotiin, mutta valmista mittaa ei tallennettu: ' + dbErrorMsg(e2, 'item'), 'error');
+      }
+      showToast('Nimike "' + name + '" luotu' + (d.code ? ' (hinnastokoodi ' + d.code + ')' : ''), 'success');
+      products = null;
+      await Promise.all([reloadAndRender(), loadProducts()]);
+      closeModal();
+      if (m === 'lot_length') { openNewLot({ itemId: d.item_id, locId: invLoc.value }); return; }
+      $('#invSearch').value = name; renderInventory();
+      const ent = invShown.find((x) => x.item && x.item.id === d.item_id);
+      if (ent) invAct(ent);
+    } catch (err) { console.error(err); showErr('Luonti epäonnistui. Yritä uudelleen.'); }
+    finally { busy = false; btn.disabled = false; }
+  });
+  openModal([dlgHead('Uusi nimike', 'Paikka: ' + locLabel(invLoc.value)),
+    field('Nimi', 'nnName', iName), field('Kategoria', 'nnCat', sCat), kindInfo,
+    h('div', { class: 'row' }, unitWrap, h('div', { class: 'field', style: 'flex:1 1 160px' }, costLbl, iCost)), lotWrap,
+    h('div', { class: 'row' }, h('div', { style: 'flex:1 1 200px' }, field('Toimittajan tuotenumero (valinnainen)', 'nnSup', iSup)), h('div', { style: 'flex:1 1 200px' }, eanWrap)),
+    errBox, h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: closeModal }, 'Peruuta'), btn)], { narrow: true });
+  if (isEan || !pre) iName.focus();
+}
+
+// ═══════════════════════════════════════════════════════════════════════
 // NIMIKKEET JA LAADUT
 // ═══════════════════════════════════════════════════════════════════════
 let editingItemId = null;
@@ -1370,7 +1995,16 @@ function syncKindUI() {
   const k = $('#ifKind').value;
   $('#ifDimsWrap').style.display = k === 'lot_length' ? '' : 'none';
   $('#ifUnitWrap').style.display = k === 'piece' ? '' : 'none';
+  $('#ifFinWrap').style.display = k === 'lot_length' ? '' : 'none';
+  // Hinnastoon linkitetyn ostohinta ja toimittajan nro ovat hinnastossa
+  const orig = editingItemId ? itemById(editingItemId) : null;
+  const linked = !!(orig && orig.product_id);
+  $('#ifCostWrap').style.display = linked ? 'none' : '';
+  $('#ifSupWrap').style.display = linked ? 'none' : '';
+  $('#ifLinkedHint').style.display = linked ? '' : 'none';
+  $('#ifCostLbl').textContent = 'Ostohinta alv 0 ' + (k === 'lot_length' ? '(€/m³)' : k === 'length_piece' ? '(€/jm)' : '(€/yksikkö)');
 }
+const fCost = (v) => (v === null || v === undefined || v === '' ? '' : String(Number(v)).replace('.', ','));
 $('#ifKind').addEventListener('change', syncKindUI);
 // Nimikkeen kategoria: varaston omalle nimikkeelle valittavissa; hinnastosta tuodulla se tulee hinnastosta (lukittu)
 function syncCatField(cur, linked) {
@@ -1388,6 +2022,7 @@ function syncCatField(cur, linked) {
 function resetItemForm() {
   editingItemId = null;
   $('#ifName').value = ''; $('#ifW').value = ''; $('#ifT').value = ''; $('#ifUnit').value = 'kpl';
+  $('#ifFW').value = ''; $('#ifFT').value = ''; $('#ifCost').value = ''; $('#ifSup').value = '';
   $('#ifKind').disabled = false; $('#ifKind').value = 'lot_length';
   for (const o of $('#ifKind').options) o.disabled = false;
   $('#itemFormTitle').textContent = 'Lisää nimike'; $('#ifSave').textContent = 'Lisää nimike'; $('#ifCancel').style.display = 'none';
@@ -1401,6 +2036,8 @@ function startEditItem(i) {
   $('#ifKind').disabled = i.kind === 'lot_length' || !lengthEnabled;
   for (const o of $('#ifKind').options) o.disabled = o.value === 'lot_length' && i.kind !== 'lot_length';
   $('#ifW').value = i.width_mm || ''; $('#ifT').value = i.thickness_mm || ''; $('#ifUnit').value = i.unit;
+  $('#ifFW').value = i.finished_width_mm || ''; $('#ifFT').value = i.finished_thickness_mm || '';
+  $('#ifCost').value = fCost(i.unit_cost); $('#ifSup').value = i.supplier_code || '';
   $('#itemFormTitle').textContent = 'Muokkaa nimikettä'; $('#ifSave').textContent = 'Tallenna muutokset'; $('#ifCancel').style.display = '';
   syncKindUI(); syncCatField(i.category, !!i.product_id); $('#ifName').focus(); window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1415,11 +2052,25 @@ $('#itemForm').addEventListener('submit', async (e) => {
     const w = parseDim($('#ifW').value), t = parseDim($('#ifT').value);
     if (w === null || t === null) return showToast('Anna leveys ja paksuus millimetreinä (1–1000), esim. 150 ja 50', 'error');
     row.width_mm = w; row.thickness_mm = t;
+    const fwS = $('#ifFW').value.trim(), ftS = $('#ifFT').value.trim();
+    const fw = fwS ? parseDim(fwS) : null, ft = ftS ? parseDim(ftS) : null;
+    if ((fwS && fw === null) || (ftS && ft === null)) return showToast('Tarkista valmis mitta (1–1000 mm) tai jätä se tyhjäksi', 'error');
+    row.finished_width_mm = fw; row.finished_thickness_mm = ft;
   } else if (kind === 'piece') {
     const unit = $('#ifUnit').value.trim();
     if (unit.length < 1 || unit.length > 10) return showToast('Anna yksikkö (esim. kpl)', 'error');
     row.unit = unit;
   } else if (kind !== 'length_piece' || !lengthEnabled) return showToast('Virheellinen tyyppi', 'error');
+  { // ostohinta (alv 0) ja toimittajan nro vain varaston omille nimikkeille — linkitetyillä ne ovat hinnastossa
+    const o = editingItemId ? itemById(editingItemId) : null;
+    if (!o || !o.product_id) {
+      const c = parseCost($('#ifCost').value);
+      if (c.err) return showToast('Tarkista ostohinta (esim. 265,00) tai jätä se tyhjäksi', 'error');
+      const s = $('#ifSup').value.trim();
+      if (s.length > 60) return showToast('Toimittajan tuotenumero on liian pitkä (max 60)', 'error');
+      row.unit_cost = c.v; row.supplier_code = s || null;
+    }
+  }
   if (catsEnabled) { // hinnastoon linkitetyn kategoriaa ei lähetetä (tietokanta ottaa sen hinnastosta)
     const origItem = editingItemId ? itemById(editingItemId) : null;
     if (!origItem || !origItem.product_id) {
@@ -1462,7 +2113,9 @@ function renderItems() {
   if (!shownItems.length) { $('#itemList').replaceChildren(head, h('div', { class: 'empty' }, iq.trim() ? 'Ei hakutuloksia.' : 'Ei nimikkeitä.')); return; }
   $('#itemList').replaceChildren(head, ...shownItems.map((i) => h('div', { class: 'tr cols-items' },
     h('div', null, h('div', { style: 'font-weight:500' }, i.name), catsEnabled && i.category ? h('div', { class: 'hint' }, i.category) : null), h('div', null, KIND_LABEL[i.kind] || i.kind),
-    h('div', { class: 'mono' }, i.kind === 'lot_length' ? i.thickness_mm + ' × ' + i.width_mm + ' mm' : i.kind === 'length_piece' ? 'mitta + kpl' : i.unit),
+    h('div', null, h('div', { class: 'mono' }, i.kind === 'lot_length' ? i.thickness_mm + ' × ' + i.width_mm + ' mm' : i.kind === 'length_piece' ? 'mitta + kpl' : i.unit),
+      i.kind === 'lot_length' && (i.finished_width_mm || i.finished_thickness_mm) ? h('div', { class: 'hint' }, 'valmis ' + (i.finished_thickness_mm || '?') + ' × ' + (i.finished_width_mm || '?') + ' mm') : null,
+      !i.product_id && i.unit_cost !== null && i.unit_cost !== undefined ? h('div', { class: 'hint' }, 'ostohinta ' + f2.format(Number(i.unit_cost)) + ' € ' + (i.kind === 'lot_length' ? '/m³' : i.kind === 'length_piece' ? '/jm' : '/' + i.unit)) : null),
     h('div', { class: i.active ? '' : 'muted' }, i.active ? 'Käytössä' : 'Ei käytössä'),
     h('div', { style: 'display:flex;gap:8px;justify-content:flex-end' },
       h('button', { type: 'button', class: 'btn btn-small', onclick: () => startEditItem(i) }, 'Muokkaa'),
@@ -1517,10 +2170,10 @@ function stockModeOf(p) {
 const dimStr = (x) => { const n = Math.round(Number(x)); return Number.isFinite(n) && n > 0 ? String(n) : ''; };
 
 // Hinnaston haku sivutettuna (Supabase palauttaa kerralla max 1000 riviä) — muuten isossa hinnastossa osa tuotteista ja kategorioista puuttuisi
-async function fetchAllProducts() {
+async function fetchAllProducts(cols) {
   const out = [], PAGE = 1000;
   for (let from = 0; from < 50000; from += PAGE) {
-    const { data, error } = await db.from('products').select('id,code,name,unit,category,active,pricing_model,aihio_leveys,aihio_paksuus').order('code').order('id').range(from, from + PAGE - 1);
+    const { data, error } = await db.from('products').select(cols || 'id,code,name,unit,category,active,pricing_model,aihio_leveys,aihio_paksuus').order('code').order('id').range(from, from + PAGE - 1);
     if (error) return { error };
     out.push(...(data || []));
     if (!data || data.length < PAGE) break;
@@ -1743,11 +2396,18 @@ $('#printBtn').addEventListener('click', () => openPrintDialog('lots'));
 $('#printBtnOther').addEventListener('click', () => openPrintDialog('other'));
 
 // ── Piirto ja käynnistys ──────────────────────────────────────────────
-function renderAll() { renderFilters(); renderLots(); renderPieceCatFilter(); renderPieces(); renderLengthItems(); renderItems(); renderGrades(); }
+function renderAll() { renderFilters(); renderLots(); renderPieceCatFilter(); renderPieces(); renderLengthItems(); renderItems(); renderGrades(); renderLocs(); renderInventory(); }
 (async function init() {
   syncKindUI();
-  if (await loadAll()) renderAll();
+  const ok = await loadAll();
+  invLoc = makeLocPicker({ id: 'invLoc', value: rememberedLoc(), onchange: (v) => { rememberLoc(v); renderInventory(); const s = $('#invSearch'); s.focus(); s.select(); } });
+  $('#invLocBox').append(invLoc.el);
+  if (ok) renderAll();
   syncCatField('', false);
+  let savedTab = null; try { savedTab = localStorage.getItem('varasto_tab'); } catch (e) { /* ei tallennusta */ }
+  const qTab = new URLSearchParams(location.search).get('tab');
+  setTab(TABS.includes(qTab) ? qTab : (TABS.includes(savedTab) ? savedTab : 'lots'));
+  if (ok && !products) loadProducts(); // inventaarion haku valmiiksi taustalla
   // Suora linkki ?nippu=<uuid> avaa nipun (tunniste tarkistetaan UUID-muotoon)
   const wanted = new URLSearchParams(location.search).get('nippu');
   if (wanted && UUID_RE.test(wanted)) openLot(wanted.toLowerCase());
