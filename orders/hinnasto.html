@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-11-17 20:05 -->
+<!-- Claude-versio: 2026-12-10 19:30 -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -32,7 +32,9 @@
     display: flex; align-items: center; gap: 16px;
   }
   header h1 { font-size: 16px; font-weight: 500; color: var(--text); }
-  .header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  /* min-width:0 + overflow-x: monen napin yläpalkki vierii mobiilissa eikä työnnä sivua leveäksi */
+  .header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; min-width: 0; overflow-x: auto; }
+  .header-right > * { flex-shrink: 0; }
 
   /* NAV MENU */
   .nav-menu-wrap { position: relative; }
@@ -367,6 +369,31 @@
     .cat-form .form-grid { grid-template-columns: 1fr; }
   }
 
+  /* VARASTO-OSIO (tuoteikkuna) — saldo varaston kirjanpidosta */
+  .stock-box { border: 1px solid var(--border); border-radius: 6px; padding: 12px; background: rgba(255,255,255,0.02); display: flex; flex-direction: column; gap: 8px; }
+  .stock-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .stock-head .t { font-size: 11px; color: var(--text-dim); font-family: 'IBM Plex Mono', monospace; text-transform: uppercase; letter-spacing: 0.06em; }
+  .stock-total { font-family: 'IBM Plex Mono', monospace; font-size: 15px; font-weight: 600; color: var(--accent); }
+  .stock-note { font-size: 11px; color: var(--text-dim); font-family: 'IBM Plex Mono', monospace; line-height: 1.5; }
+  .stock-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: rgba(255,255,255,0.03); }
+  .stock-row .loc { flex: 1; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+  .stock-row .qty { font-family: 'IBM Plex Mono', monospace; font-size: 13px; white-space: nowrap; }
+  .stock-row.noloc .loc { color: var(--text-dim); font-style: italic; }
+  .stock-panel { border: 1px solid var(--accent-dim); background: var(--accent-glow); border-radius: 4px; padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stock-panel .full { grid-column: 1 / -1; }
+  .stock-panel .acts { display: flex; gap: 8px; justify-content: flex-end; }
+  .stock-preview { font-family: 'IBM Plex Mono', monospace; font-size: 13px; }
+  .stock-err { color: var(--danger); font-size: 12px; font-family: 'IBM Plex Mono', monospace; }
+  .stock-link { color: var(--accent); font-family: 'IBM Plex Mono', monospace; font-size: 12px; text-decoration: none; }
+  .stock-link:hover { text-decoration: underline; }
+  .newloc { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .newloc input { flex: 1; min-width: 140px; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  @media (max-width: 640px) {
+    .stock-panel { grid-template-columns: 1fr; }
+    header { padding: 10px 12px; gap: 10px; }
+  }
+
   @media (max-width: 700px) {
     .page { padding: 16px; }
     .page-header { flex-direction: column; align-items: stretch; }
@@ -392,7 +419,7 @@
       <a class="nav-item" href="myymala.html">🏪 Myymälä</a>
       <a class="nav-item" href="varasto.html">🏗️ Varasto</a>
       <a class="nav-item" href="kalenteri.html">📅 Kalenteri</a>
-      <a class="nav-item current" href="todo.html">✅ Muistilista</a>
+      <a class="nav-item" href="todo.html">✅ Muistilista</a>
     </div>
   </div>
   <h1>Hinnasto</h1>
@@ -410,7 +437,7 @@
   <div class="page-header">
     <h2>Tuotteet <span id="pageSubtitle"></span></h2>
     <div class="toolbar">
-      <input type="text" id="searchInput" class="search-input" placeholder="Hae nimike tai koodi…">
+      <input type="text" id="searchInput" class="search-input" placeholder="Hae nimi, koodi, toim. nro tai EAN…">
       <select id="filterCat" style="width:auto;">
         <option value="">Kaikki kategoriat</option>
       </select>
@@ -529,6 +556,14 @@
       <div class="form-group full">
         <label>Nimike</label>
         <input type="text" id="fName" placeholder="Tuotteen nimi">
+      </div>
+      <div class="form-group">
+        <label>Toimittajan tuotenumero</label>
+        <input type="text" id="fSupplierCode" maxlength="60" autocomplete="off" placeholder="—">
+      </div>
+      <div class="form-group">
+        <label>EAN-koodi</label>
+        <input type="text" id="fBarcode" maxlength="14" inputmode="numeric" autocomplete="off" placeholder="8–14 numeroa">
       </div>
 
       <!-- Hinnoittelumalli -->
@@ -658,14 +693,12 @@
           <option value="hidden">Piilotettu</option>
         </select>
       </div>
-      <div class="form-group">
-        <label>Varastomäärä</label>
-        <input type="number" id="fVarastoMaara" step="1" min="0" placeholder="—">
-      </div>
       <div class="form-group" id="stockLimitField">
-        <label>Alaraja (hälytys)</label>
-        <input type="number" id="fVarastoAlaraja" step="1" min="0" placeholder="—">
+        <label>Alaraja (hälytys) <span id="stockLimitUnit" style="text-transform:none;"></span></label>
+        <input type="number" id="fVarastoAlaraja" step="1" min="0" placeholder="—" title="Vähänä-hälytys kun varaston saldo on alarajassa tai sen alle">
       </div>
+      <!-- Varasto-osio: saldo ja kirjaukset varaston kirjanpidosta (stock_product_balances), ks. renderStockSection() -->
+      <div class="form-group full" id="stockSection" style="display:none;"></div>
 
     </div>
     <div class="form-actions">
@@ -811,10 +844,13 @@ function switchTab(tab) {
 }
 
 function renderLowStock() {
-  const lowProducts = allProducts.filter(p =>
-    p.varasto_maara != null && p.varasto_alaraja != null && p.varasto_maara < p.varasto_alaraja
-  );
   const container = document.getElementById('lowStockContent');
+  if (!stockOk) {
+    container.innerHTML = '<div class="empty-state" style="padding:48px;color:var(--danger);">Varaston saldoja ei saatu ladattua — lataa sivu uudelleen.</div>';
+    return;
+  }
+  // Alarajaa verrataan varaston oikeaan saldoon (stock_product_balances): hälytys kun saldo ≤ alaraja
+  const lowProducts = allProducts.filter(isLow);
   if (lowProducts.length === 0) {
     container.innerHTML = '<div class="empty-state" style="padding:48px;font-family:\'IBM Plex Mono\',monospace;font-size:13px;color:var(--text-dim);">Kaikki tuotteet ovat riittävällä tasolla ✓</div>';
     return;
@@ -844,8 +880,8 @@ function renderLowStock() {
               <td class="mono">${esc(p.code||'—')}</td>
               <td>${esc(p.name||'')}</td>
               <td class="mono">${esc(p.unit||'—')}</td>
-              <td class="mono stock-warn" style="text-align:right">${p.varasto_maara} ${esc(p.unit||'')}</td>
-              <td class="mono" style="text-align:right;color:var(--text-dim)">${p.varasto_alaraja} ${esc(p.unit||'')}</td>
+              <td class="mono stock-warn" style="text-align:right">${esc(stockText(stockState(p)))}</td>
+              <td class="mono" style="text-align:right;color:var(--text-dim)">${esc(limitText(p))}</td>
               <td class="actions"><button class="btn btn-ghost btn-sm btn-icon" onclick="openEdit('${p.id}')">✎</button></td>
             </tr>`).join('')}
           </tbody>
@@ -855,11 +891,11 @@ function renderLowStock() {
           <div class="product-card">
             <div class="card-top">
               <div class="card-name">${esc(p.name||'—')}</div>
-              <div class="card-price" style="color:var(--danger);">${p.varasto_maara} ${esc(p.unit||'')}</div>
+              <div class="card-price" style="color:var(--danger);">${esc(stockText(stockState(p)))}</div>
             </div>
             <div class="card-bottom">
               <span class="card-code">${esc(p.code||'—')}</span>
-              <span class="mono" style="font-size:11px;color:var(--text-dim);">alaraja ${p.varasto_alaraja} ${esc(p.unit||'')}</span>
+              <span class="mono" style="font-size:11px;color:var(--text-dim);">alaraja ${esc(limitText(p))}</span>
               <div class="card-actions">
                 <button class="btn btn-ghost btn-sm btn-icon" onclick="openEdit('${p.id}')">✎</button>
               </div>
@@ -872,14 +908,395 @@ function renderLowStock() {
 }
 
 function updateLowCount() {
-  const cnt = allProducts.filter(p =>
-    p.varasto_maara != null && p.varasto_alaraja != null && p.varasto_maara < p.varasto_alaraja
-  ).length;
+  const cnt = stockOk ? allProducts.filter(isLow).length : 0;
   document.getElementById('cnt-low').textContent = cnt > 0 ? cnt : '';
 }
 
 function toggleStockFields() {
-  // Varastokentät näkyvissä aina — ei piiloteta tilasta riippumatta
+  // Tila ei vaikuta varastokenttiin — Varasto-osio ja alaraja riippuvat kategoriasta (renderStockSection)
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// VARASTO (Vaihe 27) — hinnasto on toinen ovi varaston kirjanpitoon
+// Määrä on VAIN varaston kirjanpidossa (stock_movements → stock_balances). Hinnasto lukee saldon
+// näkymästä stock_product_balances ja kirjaa muutokset samoilla kirjauksilla kuin varasto.html:
+//   laskettu määrä → stock_count (korvaa paikan saldon, viite "Inventaario kk/vvvv")
+//   saapuminen / myynti / hävikki → stock_movements-rivi location_id:llä
+// products.varasto_maara ei ole enää käytössä (jätetty kantaan → peruttavissa).
+// Alaraja (products.varasto_alaraja) verrataan oikeaan saldoon: hälytys kun saldo ≤ alaraja
+// (kappaletavara: kpl, pituustavara: jm). Nipputavaraa ei ole linkitetty hinnaston tuotteisiin →
+// hinnasto näyttää niille vain linkin varastoon.
+// ═══════════════════════════════════════════════════════════════════════
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let stockItems = new Map();  // product_id → stock_items-rivi (vain hinnastoon linkitetyt)
+let stockBal   = new Map();  // product_id → stock_product_balances-rivi (näkymässä vain saldo > 0)
+let stockLocs  = [];         // stock_locations
+let stockOk    = false;      // varastotiedot ladattu onnistuneesti
+let stockPanel = null;       // avoin paneeli Varasto-osiossa: { type: 'edit', loc } | { type: 'add' }
+let stockBusy  = false;      // tuplaklikkauksen esto
+const fint = new Intl.NumberFormat('fi-FI', { maximumFractionDigits: 0 });
+const fjm  = new Intl.NumberFormat('fi-FI', { maximumFractionDigits: 1 });
+const nnum = (x) => (x === null || x === undefined ? 0 : Number(x));
+const invRef = () => { const d = new Date(); return 'Inventaario ' + (d.getMonth() + 1) + '/' + d.getFullYear(); }; // sama kuin varasto.html
+const LOC_KEY = 'varasto_last_loc'; // sama avain kuin varasto.html → sama oletuspaikka molemmilla sivuilla
+
+async function loadStock() {
+  try {
+    const [it, bal, loc] = await Promise.all([
+      db.from('stock_items').select('id,product_id,name,kind,unit,active').not('product_id', 'is', null),
+      db.from('stock_product_balances').select('product_id,item_id,kind,unit,qty_now,jm_now,locations'),
+      db.from('stock_locations').select('id,name,active')
+    ]);
+    const err = it.error || bal.error || loc.error;
+    if (err) { console.warn('Varastotietoja ei saatu ladattua', err); stockOk = false; return false; }
+    stockItems = new Map((it.data || []).map(i => [i.product_id, i]));
+    stockBal   = new Map((bal.data || []).map(b => [b.product_id, b]));
+    stockLocs  = (loc.data || []).slice().sort((a, b) => a.name.localeCompare(b.name, 'fi', { numeric: true }));
+    stockOk = true;
+    return true;
+  } catch (e) { console.warn('Varastotietoja ei saatu ladattua', e); stockOk = false; return false; }
+}
+
+// Päivitä saldot ja kaikki niistä riippuva (taulukko, Vähänä, avoin tuoteikkuna)
+async function refreshStock({ keepPanel = false } = {}) {
+  await loadStock();
+  renderTable();
+  updateLowCount();
+  if (currentTab === 'low') renderLowStock();
+  if (modal.classList.contains('open') && !(keepPanel && stockPanel)) renderStockSection();
+}
+
+// Kategorian varastotapa: none (Työ, Vakiomallit, kokoonpanot) | piece | length_piece | lot_length
+function stockModeOf(catName, model) {
+  if (model === 'assembly') return 'none';
+  const c = catByName(catName);
+  return c ? (c.stock_mode || 'piece') : 'piece';
+}
+// Tuotteen varastotila. catName/model = lomakkeen arvot (tuoteikkuna), muuten tallennetut.
+function stockState(p, catName, model) {
+  const item = p ? stockItems.get(p.id) || null : null;
+  const bal  = p ? stockBal.get(p.id) || null : null;
+  const mode = stockModeOf(catName !== undefined ? catName : p && p.category, model !== undefined ? model : p && p.pricing_model);
+  let kind;
+  if (item) kind = item.kind;                 // linkitetty: piece | length_piece (niput eivät linkity tuotteisiin)
+  else if (mode === 'none') kind = 'none';
+  else if (mode === 'lot_length') kind = 'lot';
+  else kind = mode === 'length_piece' ? 'length_piece' : 'piece';
+  const qty  = bal ? nnum(bal.qty_now) : 0;
+  const jm   = bal ? nnum(bal.jm_now) : 0;
+  const unit = (item && item.unit) || String((p && p.unit) || 'kpl').trim() || 'kpl';
+  const cmp  = !stockOk ? null : kind === 'piece' ? qty : kind === 'length_piece' ? jm : null; // alarajan vertailuarvo
+  const locs = (bal && Array.isArray(bal.locations) ? bal.locations : [])
+    .filter(l => nnum(l.qty) > 0)
+    .sort((a, b) => (a.location_id ? 1 : 0) - (b.location_id ? 1 : 0) || String(a.location_name || '').localeCompare(String(b.location_name || ''), 'fi', { numeric: true }));
+  return { item, bal, kind, qty, jm, unit, cmp, locs, tracked: !!item };
+}
+function isLow(p) {
+  if (p.varasto_alaraja === null || p.varasto_alaraja === undefined) return false;
+  const s = stockState(p);
+  return s.cmp !== null && s.cmp <= Number(p.varasto_alaraja);
+}
+const stockText = (s) => s.kind === 'length_piece' ? fjm.format(s.jm) + ' jm' : fint.format(s.qty) + ' ' + s.unit;
+function limitText(p) { const s = stockState(p); return fint.format(nnum(p.varasto_alaraja)) + ' ' + (s.kind === 'length_piece' ? 'jm' : s.unit); }
+// Varasto-sarake: null = "—" (ei varastossa eikä alarajaa, tai nipputavara)
+function stockCellText(p) {
+  if (!stockOk) return null;
+  const s = stockState(p);
+  if (s.kind === 'lot' || s.kind === 'none') return null;
+  if (!s.tracked && (p.varasto_alaraja === null || p.varasto_alaraja === undefined)) return null;
+  return stockText(s);
+}
+const locName = (l) => l.location_id ? (l.location_name || '(tuntematon paikka)') : 'Ei paikkaa';
+function stockLocsText(p) {
+  const s = stockState(p);
+  if (!s.locs.length) return s.tracked ? 'Saldo 0' : 'Ei varastossa';
+  return s.locs.map(l => locName(l) + ': ' + (s.kind === 'length_piece' ? fjm.format(nnum(l.jm)) + ' jm' : fint.format(nnum(l.qty)))).join(' · ');
+}
+
+function dbErrorMsg(error) {
+  console.error('Tietokantavirhe', error);
+  const code = error && error.code, msg = (error && error.message) || '';
+  if (code === '23505' && /stock_locations_name_uq/.test(msg)) return 'Samanniminen varastopaikka on jo olemassa.';
+  if (code === '23505' && /stock_items_product_uq/.test(msg)) return 'Tällä tuotteella on jo varastonimike. Lataa sivu uudelleen.';
+  if (code === '23505' && /stock_items_name_uq/.test(msg)) return 'Varastossa on jo samanniminen nimike. Nimeä tuote tai varaston nimike eri nimellä.';
+  if (code === '23514' && /poistettu käytöstä/.test(msg)) return msg + '.';
+  if (code === '23514' && /Saldo ei riitä|qty_nonneg/.test(msg)) return 'Saldo ei riitä: otettava määrä on suurempi kuin mitä tässä paikassa on.';
+  if (code === '22023' || code === 'P0001') return msg;
+  if (code === '42501' || code === 'PGRST301' || /permission denied|row-level security|JWT/i.test(msg)) return 'Ei oikeutta tähän toimintoon. Kirjaudu ulos ja sisään ja yritä uudelleen.';
+  if (code === '23514') return 'Tietokanta hylkäsi arvot (tarkista määrä ja viite).';
+  return 'Kirjaus epäonnistui. Yritä uudelleen.';
+}
+
+// Pieni DOM-apuri (sama idea kuin varasto.html:ssä)
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'style') el.style.cssText = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : String(c));
+  return el;
+}
+const fgroup = (label, ...kids) => h('div', { class: 'form-group' }, h('label', null, label), ...kids);
+function parseCount(s, min) { const t = String(s).trim(); if (!/^\d{1,6}$/.test(t)) return null; const n = parseInt(t, 10); return n >= min && n <= 100000 ? n : null; }
+function rememberedLoc() { try { const v = localStorage.getItem(LOC_KEY); return v && stockLocs.some(l => l.id === v && l.active) ? v : ''; } catch (e) { return ''; } }
+function rememberLoc(v) { try { localStorage.setItem(LOC_KEY, v || ''); } catch (e) { /* ei tallennusta */ } }
+
+async function createLocation(name) {
+  const n = String(name || '').trim().replace(/\s+/g, ' ');
+  if (n.length < 1 || n.length > 60) return { err: 'Anna paikan nimi (max 60 merkkiä).' };
+  const ex = stockLocs.find(l => l.name.trim().toLowerCase() === n.toLowerCase());
+  if (ex) return ex.active ? { id: ex.id } : { err: 'Paikka "' + ex.name + '" on poistettu käytöstä — ota se käyttöön varaston välilehdellä "Nimikkeet, laadut ja paikat".' };
+  const { data, error } = await db.from('stock_locations').insert([{ name: n }]).select(); // created_by asetetaan kannassa
+  if (error) return { err: dbErrorMsg(error) };
+  if (!data || !data[0]) return { err: 'Paikkaa ei tallennettu (oikeusongelma?). Kirjaudu ulos ja sisään.' };
+  stockLocs.push(data[0]);
+  stockLocs.sort((a, b) => a.name.localeCompare(b.name, 'fi', { numeric: true }));
+  return { id: data[0].id, created: true };
+}
+
+// Paikkavalitsin: select + "+ Uusi paikka…" (nimikenttä samaan kohtaan) — kuten varasto.html:n makeLocPicker
+function makeLocPicker({ value, onchange: cb }) {
+  let cur = value || '';
+  const sel = h('select', { id: 'stLocSel' });
+  const inp = h('input', { type: 'text', maxlength: '60', autocomplete: 'off', placeholder: 'esim. Kylmähalli – hylly 3', 'aria-label': 'Uuden paikan nimi' });
+  const btnOk = h('button', { type: 'button', class: 'btn btn-primary btn-sm' }, 'Lisää paikka');
+  const btnNo = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'Peruuta');
+  const msg = h('div', { class: 'stock-err', style: 'display:none', role: 'alert' });
+  const box = h('div', { class: 'newloc', style: 'display:none' }, inp, btnOk, btnNo);
+  function build() {
+    const shown = stockLocs.filter(l => l.active || l.id === cur);
+    sel.replaceChildren(h('option', { value: '' }, '— ei paikkaa —'), ...shown.map(l => h('option', { value: l.id }, l.name + (l.active ? '' : ' (ei käytössä)'))), h('option', { value: '__new' }, '+ Uusi paikka…'));
+    if (!shown.some(l => l.id === cur)) cur = '';
+    sel.value = cur;
+  }
+  const closeNew = () => { box.style.display = 'none'; msg.style.display = 'none'; inp.value = ''; };
+  sel.addEventListener('change', () => {
+    if (sel.value === '__new') { box.style.display = 'flex'; inp.focus(); return; }
+    closeNew(); cur = sel.value; if (cb) cb(cur);
+  });
+  let busy = false;
+  async function addNew() {
+    if (busy) return;
+    busy = true; btnOk.disabled = true; msg.style.display = 'none';
+    try {
+      const r = await createLocation(inp.value);
+      if (r.err) { msg.textContent = r.err; msg.style.display = 'block'; return; }
+      cur = r.id; closeNew(); build();
+      if (r.created) showToast('Paikka lisätty', 'success');
+      if (cb) cb(cur);
+    } catch (e) { console.error(e); msg.textContent = 'Paikan lisäys epäonnistui. Yritä uudelleen.'; msg.style.display = 'block'; }
+    finally { busy = false; btnOk.disabled = false; }
+  }
+  btnOk.addEventListener('click', addNew);
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addNew(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); closeNew(); build(); }
+  });
+  btnNo.addEventListener('click', () => { closeNew(); build(); });
+  build();
+  return { el: h('div', null, sel, box, msg), get value() { return cur; } };
+}
+
+const STOCK_REASONS = {
+  count:      { label: 'Laskettu määrä (korvaa saldon)', sign: 0 },
+  saapuminen: { label: 'Saapuminen +', sign: 1 },
+  myynti:     { label: 'Myynti −', sign: -1 },
+  havikki:    { label: 'Hävikki −', sign: -1 }
+};
+
+// Muokkausikkunan Varasto-osio
+function renderStockSection() {
+  const box = document.getElementById('stockSection');
+  if (!box) return;
+  const p = editingId ? allProducts.find(x => x.id === editingId) || null : null;
+  const s = stockState(p, document.getElementById('fCategory').value, document.getElementById('fPricingModel').value);
+  // Alaraja vain kun on saldo johon verrata (kappale- ja pituustavara)
+  const limitOk = s.kind === 'piece' || s.kind === 'length_piece';
+  document.getElementById('stockLimitField').style.display = limitOk ? '' : 'none';
+  document.getElementById('stockLimitUnit').textContent = limitOk ? '(' + (s.kind === 'length_piece' ? 'jm' : s.unit) + ')' : '';
+  if (s.kind === 'none') { box.style.display = 'none'; box.replaceChildren(); return; }
+  box.style.display = '';
+  const title = h('span', { class: 't' }, 'Varasto');
+  const link = (tab, txt) => h('a', { class: 'stock-link', href: 'varasto.html?tab=' + tab }, txt);
+  const wrap = (...kids) => box.replaceChildren(h('div', { class: 'stock-box' }, ...kids));
+
+  if (!stockOk) return wrap(h('div', { class: 'stock-head' }, title), h('div', { class: 'stock-err' }, 'Varaston saldoja ei saatu ladattua — lataa sivu uudelleen.'));
+  if (s.kind === 'lot') return wrap(h('div', { class: 'stock-head' }, title, link('lots', 'Avaa niput varastossa →')),
+    h('div', { class: 'stock-note' }, 'Nipputavara: saldo pidetään varastossa nippuina (pituudet ja paikat siellä). Nippuja ei ole linkitetty hinnaston tuotteisiin.'));
+  if (!p) return wrap(h('div', { class: 'stock-head' }, title), h('div', { class: 'stock-note' }, 'Tallenna tuote ensin — sen jälkeen voit lisätä sen varastoon tästä ikkunasta.'));
+
+  const rows = s.locs.map(l => h('div', { class: 'stock-row' + (l.location_id ? '' : ' noloc') },
+    h('span', { class: 'loc' }, locName(l)),
+    h('span', { class: 'qty' }, s.kind === 'length_piece' ? fint.format(nnum(l.qty)) + ' kpl · ' + fjm.format(nnum(l.jm)) + ' jm' : fint.format(nnum(l.qty)) + ' ' + s.unit),
+    s.kind === 'piece' && s.item.active !== false
+      ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { stockPanel = { type: 'edit', loc: l.location_id || '' }; renderStockSection(); } }, 'Muuta')
+      : null));
+
+  if (s.kind === 'length_piece') {
+    if (!s.tracked) return wrap(h('div', { class: 'stock-head' }, title, link('inv', 'Avaa inventaario →')),
+      h('div', { class: 'stock-note' }, 'Ei varastossa. Pituustavara lasketaan mitoittain varaston Inventaario-välilehdellä.'));
+    return wrap(h('div', { class: 'stock-head' }, title, h('span', { class: 'stock-total' }, fint.format(s.qty) + ' kpl · ' + fjm.format(s.jm) + ' jm')),
+      ...(rows.length ? rows : [h('div', { class: 'stock-note' }, 'Saldo 0.')]),
+      h('div', { class: 'stock-note' }, 'Pituustavaraa muutetaan mitoittain varastossa. ', link('pieces', 'Avaa varastossa →')));
+  }
+
+  // Kappaletavara
+  if (s.item && s.item.active === false) return wrap(h('div', { class: 'stock-head' }, title, h('span', { class: 'stock-total' }, fint.format(s.qty) + ' ' + s.unit)), ...rows,
+    h('div', { class: 'stock-note' }, 'Varastonimike on poistettu käytöstä varastossa. ', link('items', 'Ota käyttöön varastossa →')));
+  const note = h('div', { class: 'stock-note' }, 'Kirjaukset tallentuvat heti — ne eivät odota Tallenna-nappia.');
+  if (!s.tracked) {
+    if (stockPanel && stockPanel.type === 'add') return wrap(h('div', { class: 'stock-head' }, title, h('span', { class: 'stock-note' }, 'Ei vielä varastossa')), stockAddPanel(p, s), note);
+    return wrap(h('div', { class: 'stock-head' }, title, h('span', { class: 'stock-note' }, 'Ei varastossa')),
+      h('div', null, h('button', { type: 'button', class: 'btn btn-secondary btn-sm', id: 'stAddToStock', onclick: () => { stockPanel = { type: 'add' }; renderStockSection(); } }, '+ Lisää varastoon')), note);
+  }
+  const list = [];
+  if (!rows.length) list.push(h('div', { class: 'stock-note' }, 'Saldo 0 — ei missään paikassa.'));
+  s.locs.forEach((l, i) => {
+    list.push(rows[i]);
+    if (stockPanel && stockPanel.type === 'edit' && stockPanel.loc === (l.location_id || '')) list.push(stockEditPanel(p, s, l));
+  });
+  // Muokattava paikka ehti tyhjentyä (esim. toinen käyttäjä) → sulje paneeli
+  if (stockPanel && stockPanel.type === 'edit' && !s.locs.some(l => (l.location_id || '') === stockPanel.loc)) stockPanel = null;
+  const addPart = stockPanel && stockPanel.type === 'add' ? stockAddPanel(p, s)
+    : h('div', null, h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'stAddLoc', onclick: () => { stockPanel = { type: 'add' }; renderStockSection(); } }, '+ Lisää paikkaan'));
+  wrap(h('div', { class: 'stock-head' }, title, h('span', { class: 'stock-total', id: 'stTotal' }, 'Yhteensä ' + fint.format(s.qty) + ' ' + s.unit)), ...list, addPart, note);
+}
+
+// Paikan saldon muutos: laskettu määrä / saapuminen / myynti / hävikki
+function stockEditPanel(p, s, l) {
+  const locId = l.location_id || '';
+  const cur = nnum(l.qty);
+  const sReason = h('select', { id: 'stReason' }, ...Object.entries(STOCK_REASONS).map(([k, r]) => h('option', { value: k }, r.label)));
+  const iQty = h('input', { type: 'text', id: 'stQty', inputmode: 'numeric', maxlength: '6', autocomplete: 'off', style: 'font-size:16px' });
+  const iRef = h('input', { type: 'text', id: 'stRef', maxlength: '100', autocomplete: 'off' });
+  const prev = h('div', { class: 'stock-preview full' });
+  const err = h('div', { class: 'stock-err full', role: 'alert', style: 'display:none' });
+  const btn = h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'stSave' }, 'Kirjaa');
+  const qLabel = h('label', null, 'Uusi saldo');
+  function upd() {
+    const k = sReason.value, r = STOCK_REASONS[k];
+    qLabel.textContent = k === 'count' ? 'Uusi saldo (laskettu)' : 'Määrä';
+    iRef.placeholder = k === 'count' ? invRef() : k === 'myynti' ? 'esim. tarjousnumero' : 'valinnainen';
+    const q = parseCount(iQty.value, k === 'count' ? 0 : 1);
+    if (q === null) { prev.textContent = 'Nyt ' + fint.format(cur) + ' ' + s.unit; prev.style.color = ''; return; }
+    const after = k === 'count' ? q : cur + r.sign * q;
+    const diff = after - cur;
+    prev.textContent = fint.format(cur) + ' → ' + fint.format(after) + ' ' + s.unit + (diff ? ' (' + (diff > 0 ? '+' : '−') + fint.format(Math.abs(diff)) + ')' : ' (ei muutosta)');
+    prev.style.color = after < 0 ? 'var(--danger)' : 'var(--accent)';
+  }
+  async function save() {
+    err.style.display = 'none';
+    const k = sReason.value, r = STOCK_REASONS[k];
+    const q = parseCount(iQty.value, k === 'count' ? 0 : 1);
+    const fail = (m) => { err.textContent = m; err.style.display = 'block'; };
+    if (q === null) return fail(k === 'count' ? 'Anna laskettu määrä kokonaislukuna (0 tai enemmän).' : 'Anna määrä kokonaislukuna (1 tai enemmän).');
+    if (r.sign < 0 && q > cur) return fail('Saldo ei riitä: paikassa ' + locName(l) + ' on ' + fint.format(cur) + ' ' + s.unit + '.');
+    if (k === 'count' && q === cur) return fail('Laskettu määrä on sama kuin nykyinen saldo — ei kirjattavaa.');
+    await stockCommit({ p, s, locId, reason: k, q, ref: iRef.value.trim(), btn, fail });
+  }
+  sReason.addEventListener('change', upd); iQty.addEventListener('input', upd);
+  iQty.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+  btn.addEventListener('click', save);
+  upd();
+  setTimeout(() => iQty.focus(), 0);
+  return h('div', { class: 'stock-panel', id: 'stPanel' },
+    h('div', { class: 'stock-note full' }, 'Paikka: ', h('b', { style: 'color:var(--text)' }, locName(l))),
+    fgroup('Tapahtuma', sReason), h('div', { class: 'form-group' }, qLabel, iQty),
+    h('div', { class: 'form-group full' }, h('label', null, 'Viite (valinnainen)'), iRef),
+    prev, err,
+    h('div', { class: 'acts full' }, h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { stockPanel = null; renderStockSection(); } }, 'Peruuta'), btn));
+}
+
+// Lisää paikkaan / Lisää varastoon: paikka + saapuminen tai laskettu määrä
+function stockAddPanel(p, s) {
+  const curAt = (locId) => { const l = s.locs.find(x => (x.location_id || '') === (locId || '')); return l ? nnum(l.qty) : 0; };
+  const prev = h('div', { class: 'stock-preview full' });
+  const err = h('div', { class: 'stock-err full', role: 'alert', style: 'display:none' });
+  const btn = h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'stSave' }, 'Kirjaa');
+  const sReason = h('select', { id: 'stReason' }, h('option', { value: 'saapuminen' }, STOCK_REASONS.saapuminen.label), h('option', { value: 'count' }, STOCK_REASONS.count.label));
+  const iQty = h('input', { type: 'text', id: 'stQty', inputmode: 'numeric', maxlength: '6', autocomplete: 'off', style: 'font-size:16px' });
+  const iRef = h('input', { type: 'text', id: 'stRef', maxlength: '100', autocomplete: 'off' });
+  const qLabel = h('label', null, 'Määrä');
+  const picker = makeLocPicker({ value: rememberedLoc(), onchange: () => { upd(); iQty.focus(); } });
+  function upd() {
+    const k = sReason.value, cur = curAt(picker.value);
+    qLabel.textContent = k === 'count' ? 'Uusi saldo (laskettu)' : 'Määrä';
+    iRef.placeholder = k === 'count' ? invRef() : 'esim. lähetteen numero';
+    const q = parseCount(iQty.value, k === 'count' ? 0 : 1);
+    const where = (picker.value ? (stockLocs.find(x => x.id === picker.value) || {}).name || '' : 'Ei paikkaa') + ': ';
+    if (q === null) { prev.textContent = where + 'nyt ' + fint.format(cur) + ' ' + s.unit; return; }
+    const after = k === 'count' ? q : cur + q;
+    prev.textContent = where + fint.format(cur) + ' → ' + fint.format(after) + ' ' + s.unit;
+  }
+  async function save() {
+    err.style.display = 'none';
+    const k = sReason.value;
+    const q = parseCount(iQty.value, k === 'count' ? 0 : 1);
+    const fail = (m) => { err.textContent = m; err.style.display = 'block'; };
+    const locId = picker.value;
+    if (locId && !UUID_RE.test(locId)) return fail('Valitse paikka.');
+    if (q === null) return fail(k === 'count' ? 'Anna laskettu määrä kokonaislukuna (0 tai enemmän).' : 'Anna määrä kokonaislukuna (1 tai enemmän).');
+    if (k === 'count' && q === curAt(locId)) return fail('Laskettu määrä on sama kuin nykyinen saldo — ei kirjattavaa.');
+    await stockCommit({ p, s, locId, reason: k, q, ref: iRef.value.trim(), btn, fail, remember: true });
+  }
+  sReason.addEventListener('change', upd); iQty.addEventListener('input', upd);
+  iQty.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+  btn.addEventListener('click', save);
+  upd();
+  setTimeout(() => iQty.focus(), 0);
+  return h('div', { class: 'stock-panel', id: 'stPanel' },
+    h('div', { class: 'form-group full' }, h('label', { for: 'stLocSel' }, 'Paikka'), picker.el),
+    fgroup('Tapahtuma', sReason), h('div', { class: 'form-group' }, qLabel, iQty),
+    h('div', { class: 'form-group full' }, h('label', null, 'Viite (valinnainen)'), iRef),
+    prev, err,
+    h('div', { class: 'acts full' }, h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { stockPanel = null; renderStockSection(); } }, 'Peruuta'), btn));
+}
+
+// Kirjaus kantaan. Varastonimike luodaan tarvittaessa (stock_item_for_product), sitten
+// laskettu määrä → stock_count, muut → stock_movements-rivi.
+async function stockCommit({ p, s, locId, reason, q, ref, btn, fail, remember }) {
+  if (stockBusy) return;
+  stockBusy = true; btn.disabled = true;
+  let created = false;
+  try {
+    let itemId = s.item && s.item.id;
+    if (!itemId) {
+      const { data, error } = await db.rpc('stock_item_for_product', { p_product_id: p.id, p_kind: 'piece' });
+      if (error) return fail(dbErrorMsg(error));
+      if (!data || !UUID_RE.test(String(data))) return fail('Varastonimikettä ei saatu luotua (oikeusongelma?). Kirjaudu ulos ja sisään.');
+      itemId = String(data); created = true;
+    }
+    const where = locId ? ((stockLocs.find(x => x.id === locId) || {}).name || 'paikka') : 'Ei paikkaa';
+    let msg;
+    if (reason === 'count') {
+      const { data, error } = await db.rpc('stock_count', { p_item_id: itemId, p_location_id: locId || null, p_counted_qty: q, p_ref: ref || invRef() });
+      if (error) return fail(dbErrorMsg(error));
+      if (!data) return fail('Laskentaa ei tallennettu (oikeusongelma?). Tarkista saldo ja yritä uudelleen.');
+      const before = nnum(data.before), diff = nnum(data.diff);
+      msg = where + ': ' + fint.format(before) + ' → ' + fint.format(q) + (diff ? ' (' + (diff > 0 ? '+' : '−') + fint.format(Math.abs(diff)) + ')' : '');
+    } else {
+      const r = STOCK_REASONS[reason];
+      const row = { item_id: itemId, location_id: locId || null, length_mm: null, qty: r.sign * q, reason, ref: ref || null };
+      const { data, error } = await db.from('stock_movements').insert([row]).select();
+      if (error) return fail(dbErrorMsg(error));
+      if (!data || !data[0]) return fail('Kirjausta ei tallennettu (oikeusongelma?). Tarkista saldo ja yritä uudelleen.');
+      msg = r.label.replace(/ [+−]$/, '') + ' ' + (r.sign > 0 ? '+' : '−') + fint.format(q) + ' ' + s.unit + ' · ' + where;
+    }
+    if (remember) rememberLoc(locId);
+    stockPanel = null;
+    created = false; // refreshStock alla hoitaa
+    await refreshStock();
+    showToast(msg + ' ✓', 'success');
+  } catch (e) {
+    console.error(e); fail('Kirjaus epäonnistui. Tarkista saldo ja yritä uudelleen.');
+  } finally {
+    stockBusy = false; btn.disabled = false;
+    if (created) loadStock().then(() => { renderTable(); }); // nimike luotiin mutta kirjaus epäonnistui → näytä nimike
+  }
 }
 
 // ── Init ───────────────────────────────────────────────────
@@ -888,7 +1305,8 @@ loadProducts();
 async function loadProducts() {
   const [res] = await Promise.all([
     db.from('products').select('*').order('code'),
-    loadCategories()
+    loadCategories(),
+    loadStock()
   ]);
   const { data, error } = res;
   if (error) { showToast('Virhe ladattaessa: ' + error.message, 'error'); return; }
@@ -897,7 +1315,9 @@ async function loadProducts() {
   applyFilters();
   updateStats();
   updateLowCount();
+  if (currentTab === 'low') renderLowStock();
   if (catModal.classList.contains('open')) renderCatList();
+  if (!stockOk) showToast('Varaston saldoja ei saatu ladattua — Varasto-sarake ja Vähänä eivät näy. Lataa sivu uudelleen.', 'error');
 }
 
 // ── Kategoriat (taulu product_categories, yhteinen varaston kanssa) ──
@@ -957,6 +1377,7 @@ function onCategoryChange() {
   }
   // Laske seuraava vapaa koodi vain uutta tuotetta tehdessä
   if (!editingId) autoFillCode(cat);
+  renderStockSection();
 }
 
 async function autoFillCode(cat) {
@@ -989,6 +1410,7 @@ function togglePricingFields() {
   if (model === 'assembly') renderComponentsList();
   laskeMyynnin();
   updateGrossPreview();
+  renderStockSection();
 }
 
 // Verollinen hinta lasketaan AINA tuotteen/lomakkeen omasta vat_percent-kentästä,
@@ -1051,7 +1473,7 @@ function applyFilters() {
   const act = filterActive.value;
 
   filtered = allProducts.filter(p => {
-    if (q && !((p.code||'').toLowerCase().includes(q) || (p.name||'').toLowerCase().includes(q))) return false;
+    if (q && ![p.code, p.name, p.supplier_code, p.barcode].some(v => String(v ?? '').toLowerCase().includes(q))) return false;
     if (cat && p.category !== cat) return false;
     if (act !== '' && (p.status || 'active') !== act) return false;
     return true;
@@ -1094,17 +1516,18 @@ function renderTable() {
       ? `Kuutio: ${fmtPrice(p.kuutiohinta||0)} + T:${fmtPrice(p.tyosto_kuutio||0)} + S:${fmtPrice(p.salvostus_kuutio||0)} | Kate: ${((p.kate_percent||0)*100).toFixed(1)}%`
       : `Osto: ${fmtPrice(p.ostohinta||0)} | Kate: ${((p.kate_percent||0)*100).toFixed(1)}%${p.kpl > 1 ? ' | Kpl: '+p.kpl : ''}`;
     const st = p.status || 'active';
-    const isLow = p.varasto_maara != null && p.varasto_alaraja != null && p.varasto_maara < p.varasto_alaraja;
+    const low = isLow(p);
+    const stockTxt = stockCellText(p);
     const statusBadge = st === 'active'
       ? `<span class="badge badge-active">aktiivinen</span>`
       : st === 'stock_only'
       ? `<span class="badge badge-stock">varasto</span>`
       : `<span class="badge badge-inactive">piilotettu</span>`;
-    const varastoCell = p.varasto_maara != null
-      ? `<td class="mono" style="text-align:right;${isLow ? 'color:var(--danger);font-weight:700;font-size:14px;' : 'color:var(--text-dim);'}">${p.varasto_maara} ${esc(p.unit||'')}</td>`
+    const varastoCell = stockTxt != null
+      ? `<td class="mono" style="text-align:right;white-space:nowrap;${low ? 'color:var(--danger);font-weight:700;font-size:14px;' : 'color:var(--text-dim);'}" title="${esc(stockLocsText(p))}">${esc(stockTxt)}</td>`
       : `<td style="text-align:right;color:var(--text-dim)">—</td>`;
     return `
-    <tr ${isLow ? 'class="low-stock-row"' : ''}>
+    <tr ${low ? 'class="low-stock-row"' : ''}>
       <td class="mono">${esc(p.code || '—')}</td>
       <td>${esc(p.name || '')}${isAssembly ? ' <span class="badge badge-assembly" style="font-size:9px;">kokoonpano</span>' : ''}</td>
       <td>${p.category ? `<span class="cat">${esc(p.category)}</span>` : '<span style="color:var(--text-dim)">—</span>'}</td>
@@ -1123,7 +1546,8 @@ function renderTable() {
   cardList.innerHTML = slice.map(p => {
     const st = p.status || 'active';
     const isAssembly = p.pricing_model === 'assembly' || p.is_assembly;
-    const isLow = p.varasto_maara != null && p.varasto_alaraja != null && p.varasto_maara < p.varasto_alaraja;
+    const low = isLow(p);
+    const stockTxt = stockCellText(p);
     const statusBadge = st === 'active'
       ? `<span class="badge badge-active" style="font-size:10px;">aktiivinen</span>`
       : st === 'stock_only'
@@ -1142,7 +1566,7 @@ function renderTable() {
         <span class="card-code">${esc(p.code || '—')}</span>
         ${p.category ? `<span class="cat">${esc(p.category)}</span>` : ''}
         <span class="mono" style="font-size:11px;color:var(--text-dim)">${esc(p.unit || '')}</span>
-        ${p.varasto_maara != null ? `<span class="mono" style="font-size:11px;${isLow ? 'color:var(--danger);font-weight:600;' : 'color:var(--text-dim);'}">▪ ${p.varasto_maara} ${esc(p.unit||'')}</span>` : ''}
+        ${stockTxt != null ? `<span class="mono" style="font-size:11px;${low ? 'color:var(--danger);font-weight:600;' : 'color:var(--text-dim);'}">▪ ${esc(stockTxt)}</span>` : ''}
         ${statusBadge}
         <div class="card-actions">
           <button class="btn btn-ghost btn-sm btn-icon" onclick="openEdit('${p.id}')">✎</button>
@@ -1203,6 +1627,7 @@ document.getElementById('newBtn').addEventListener('click', openNew);
 
 function openNew() {
   editingId = null;
+  stockPanel = null;
   document.getElementById('modalTitle').textContent = 'Uusi tuote';
   clearForm();
   buildCategorySelect('');
@@ -1213,6 +1638,7 @@ async function openEdit(id) {
   const p = allProducts.find(x => x.id === id);
   if (!p) return;
   editingId = id;
+  stockPanel = null;
   document.getElementById('modalTitle').textContent = 'Muokkaa tuotetta';
 
   document.getElementById('fCode').value         = p.code        || '';
@@ -1222,7 +1648,8 @@ async function openEdit(id) {
   document.getElementById('fPricingModel').dataset.userChanged = '1';
   document.getElementById('fVat').value          = p.vat_percent ?? 25.5;
   document.getElementById('fActive').value       = p.status || 'active';
-  document.getElementById('fVarastoMaara').value  = p.varasto_maara ?? '';
+  document.getElementById('fSupplierCode').value  = p.supplier_code ?? '';
+  document.getElementById('fBarcode').value       = p.barcode ?? '';
   document.getElementById('fVarastoAlaraja').value = p.varasto_alaraja ?? '';
   document.getElementById('fPricingModel').value = p.pricing_model || 'simple';
 
@@ -1264,9 +1691,11 @@ async function openEdit(id) {
   document.getElementById('fPrice').value = p.price ?? '';
   togglePricingFields();
   modal.classList.add('open');
+  // Saldo voi olla muuttunut varastossa sivun latauksen jälkeen → päivitä taustalla
+  refreshStock({ keepPanel: true });
 }
 
-function closeModal() { modal.classList.remove('open'); editingId = null; }
+function closeModal() { modal.classList.remove('open'); editingId = null; stockPanel = null; }
 document.getElementById('cancelBtn').addEventListener('click', closeModal);
 modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
 
@@ -1292,8 +1721,10 @@ async function saveProduct() {
     vat_percent:  parseFloat(document.getElementById('fVat').value) || 25.5,
     active:       document.getElementById('fActive').value === 'active',
     status:       document.getElementById('fActive').value,
-    varasto_maara:   document.getElementById('fVarastoMaara').value !== '' ? parseFloat(document.getElementById('fVarastoMaara').value) : null,
+    // varasto_maara EI enää tallenneta: määrä on vain varaston kirjanpidossa (Varasto-osio)
     varasto_alaraja: document.getElementById('fVarastoAlaraja').value !== '' ? parseFloat(document.getElementById('fVarastoAlaraja').value) : null,
+    supplier_code:   document.getElementById('fSupplierCode').value.trim().replace(/\s+/g, ' ') || null,
+    barcode:         document.getElementById('fBarcode').value.replace(/\s/g, '') || null,
     pricing_model: model,
     is_assembly:  model === 'assembly',
     kate_percent:  kate / 100,
@@ -1331,6 +1762,9 @@ async function saveProduct() {
   }
 
   if (!payload.name) { showToast('Nimike on pakollinen', 'error'); return; }
+  if (payload.barcode && !/^\d{8,14}$/.test(payload.barcode)) { showToast('EAN-koodissa pitää olla 8–14 numeroa (ei kirjaimia)', 'error'); return; }
+  if (payload.supplier_code && payload.supplier_code.length > 60) { showToast('Toimittajan tuotenumero on liian pitkä (max 60 merkkiä)', 'error'); return; }
+  if (payload.varasto_alaraja != null && (!(payload.varasto_alaraja >= 0) || payload.varasto_alaraja > 100000)) { showToast('Tarkista alaraja (0–100 000)', 'error'); return; }
   if (model === 'assembly' && assemblyComponents.length === 0) {
     showToast('Lisää vähintään yksi komponentti kokoonpanolle', 'error'); return;
   }
@@ -1352,6 +1786,11 @@ async function saveProduct() {
     if (error.code === '23503' && /category/i.test(error.message || '')) {
       showToast('Kategoriaa ei löydy kategorialistasta (onko se juuri poistettu?) — lataa sivu uudelleen', 'error'); loadProducts(); return;
     }
+    if (error.code === '23505' && /products_barcode_unique/.test(error.message || '')) {
+      const other = allProducts.find(x => x.barcode === payload.barcode && x.id !== editingId);
+      showToast('Tämä EAN-koodi on jo toisella tuotteella' + (other ? ': ' + (other.code ? other.code + ' ' : '') + other.name : ''), 'error'); return;
+    }
+    if (error.code === '23505' && /products_code_unique/.test(error.message || '')) { showToast('Tuotekoodi on jo toisella tuotteella', 'error'); return; }
     showToast('Virhe tallennuksessa: ' + error.message, 'error'); return;
   }
 
@@ -1832,7 +2271,8 @@ function clearForm() {
   document.getElementById('fKpl').value         = '1';
   document.getElementById('fVat').value         = '25.5';
   document.getElementById('fActive').value      = 'active';
-  document.getElementById('fVarastoMaara').value = '';
+  document.getElementById('fSupplierCode').value = '';
+  document.getElementById('fBarcode').value = '';
   document.getElementById('fVarastoAlaraja').value = '';
   document.getElementById('fPricingModel').value = 'simple';
   document.getElementById('fPrice').value       = '';
