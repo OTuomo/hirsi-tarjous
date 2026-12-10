@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-10 19:30 -->
+<!-- Claude-versio: 2026-12-10 18:50 -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -1127,7 +1127,7 @@ function renderStockSection() {
   if (!stockOk) return wrap(h('div', { class: 'stock-head' }, title), h('div', { class: 'stock-err' }, 'Varaston saldoja ei saatu ladattua — lataa sivu uudelleen.'));
   if (s.kind === 'lot') return wrap(h('div', { class: 'stock-head' }, title, link('lots', 'Avaa niput varastossa →')),
     h('div', { class: 'stock-note' }, 'Nipputavara: saldo pidetään varastossa nippuina (pituudet ja paikat siellä). Nippuja ei ole linkitetty hinnaston tuotteisiin.'));
-  if (!p) return wrap(h('div', { class: 'stock-head' }, title), h('div', { class: 'stock-note' }, 'Tallenna tuote ensin — sen jälkeen voit lisätä sen varastoon tästä ikkunasta.'));
+  if (!p) return wrap(h('div', { class: 'stock-head' }, title), h('div', { class: 'stock-note' }, 'Tallenna tuote ensin — ikkuna jää auki ja voit lisätä tuotteen varastoon heti tallennuksen jälkeen.'));
 
   const rows = s.locs.map(l => h('div', { class: 'stock-row' + (l.location_id ? '' : ' noloc') },
     h('span', { class: 'loc' }, locName(l)),
@@ -1809,9 +1809,20 @@ async function saveProduct() {
   }
 
   saveBtn.disabled = false; saveBtn.textContent = 'Tallenna';
-  showToast(editingId ? 'Tuote päivitetty ✓' : 'Tuote lisätty ✓', 'success');
+  const wasNew = !editingId;
   closeModal();
-  loadProducts();
+  await loadProducts();
+  // Uusi varastoitava tuote (kappaletavara) → avataan heti muokkaustilaan Varasto-osion kohdalle,
+  // ettei varastoon lisäämistä varten tarvitse avata tuotetta uudelleen
+  const np = wasNew && productId ? allProducts.find(x => x.id === productId) : null;
+  if (np && stockOk && stockState(np).kind === 'piece') {
+    await openEdit(productId);
+    const sec = document.getElementById('stockSection');
+    if (sec) sec.scrollIntoView({ block: 'nearest' });
+    showToast('Tuote lisätty ✓ — voit nyt lisätä sen varastoon', 'success');
+    return;
+  }
+  showToast(wasNew ? 'Tuote lisätty ✓' : 'Tuote päivitetty ✓', 'success');
 }
 
 async function deleteProduct(id, name) {
