@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-10 17:10 — Vaihe 27: varastopaikat + inventaario -->
+<!-- Claude-versio: 2026-12-10 17:55 — Vaihe 27: varastopaikat + inventaario -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -262,6 +262,7 @@
       </div>
     </div>
     <div class="card">
+      <div class="banner" id="invNoLoc" role="status" style="display:none;margin-bottom:12px">⚠ <b>Lasket ilman paikkaa</b> — määrät kirjataan "ei paikkaa" -saldoon. Jos tavara on hyllyssä tai muussa paikassa, valitse se ensin kohdasta 1.</div>
       <div class="row">
         <div class="field" style="flex:1 1 320px;max-width:520px"><label class="label" for="invSearch">2. Hae tuote</label><input type="text" id="invSearch" maxlength="60" autocomplete="off" placeholder="nimi, koodi, toimittajan nro tai EAN…"></div>
         <button class="btn btn-ghost" id="invNewItem" type="button">+ Uusi nimike</button>
@@ -1783,6 +1784,7 @@ function renderInventory() {
   if (!invLoc) return;
   invLoc.refresh();
   const loc = invLoc.value;
+  $('#invNoLoc').style.display = loc ? 'none' : '';
   const q = $('#invSearch').value;
   let res;
   if (!q.trim()) { invShown = []; invExact = false; res = [h('div', { class: 'empty' }, 'Kirjoita hakusana: nimi, koodi, toimittajan tuotenumero tai EAN.' + (products === null ? ' (Hinnastoa ladataan…)' : ''))]; }
