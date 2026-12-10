@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-10 16:50 — Vaihe 27: varastopaikat + inventaario -->
+<!-- Claude-versio: 2026-12-10 17:10 — Vaihe 27: varastopaikat + inventaario -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -155,6 +155,17 @@
     .lenrow { grid-template-columns:90px 90px 1fr 36px; }
     .lenrow.bulk { grid-template-columns:90px 70px 70px 1fr 36px; }
     .lenrow .m3c, .lenrow.head .m3c { display:none; }
+    .lenrow.cnt { grid-template-columns:80px 56px 1fr 64px 36px; }
+    /* Puhelimessa inventaario- ja kappaletavararivit korteiksi: saldo ja määräkenttä näkyviin ilman sivuvieritystä */
+    #invResults, #invHere, #pieceList { min-width:0 !important; }
+    .tr.head.cols-inv, .tr.head.cols-pieces { display:none; }
+    .tr.cols-inv, .tr.cols-pieces { grid-template-columns:1fr auto; gap:8px 12px; padding:12px 14px; }
+    .tr.cols-inv > :nth-child(1), .tr.cols-pieces > :nth-child(1) { grid-column:1 / -1; }
+    .tr.cols-inv > :nth-child(2), .tr.cols-pieces > :nth-child(2) { display:none; }
+    .tr.cols-inv > :nth-child(3), .tr.cols-pieces > :nth-child(3) { text-align:left; }
+    .tr.cols-inv > :nth-child(3)::before { content:'Nyt: '; font-family:'IBM Plex Sans',sans-serif; font-weight:400; color:var(--text-mid); }
+    .tr.cols-pieces > :nth-child(3)::before { content:'Saldo: '; font-family:'IBM Plex Sans',sans-serif; font-weight:400; color:var(--text-mid); }
+    .invcount input { width:88px; }
   }
 </style>
 </head>
@@ -225,11 +236,11 @@
       <div class="field" id="pieceCatWrap" style="flex:0 1 240px;display:none"><label class="label" for="pieceCat">Kategoria</label><select id="pieceCat"></select></div>
       <button class="btn" id="printBtnOther" type="button">🖨 Tulosta kappaletavara…</button>
     </div>
-    <div class="hint">Kappaletavara = tavara jolla on vain määrä (ei pituuksia). Uuden nimikkeen voi lisätä välilehdellä "Nimikkeet ja laadut".</div>
+    <div class="hint">Kappaletavara = tavara jolla on vain määrä (ei pituuksia). Uuden nimikkeen voi lisätä välilehdellä "Nimikkeet, laadut ja paikat".</div>
     <div class="tablewrap"><div class="tbl" style="min-width:740px" id="pieceList"></div></div>
     <div id="lengthWrap" style="display:none;flex-direction:column;gap:12px">
       <div class="card-title" style="margin:0">Pituustavara (mitta + kpl)</div>
-      <div class="hint">Pituustavara = tavara jota myydään pituuksittain, esim. räystäspelti. Jokaiselle mitalle oma kappalemäärä; juoksumetrit (jm) lasketaan mitoittain ja yhteensä. Uuden nimikkeen voi lisätä välilehdellä "Nimikkeet ja laadut" (tyyppi: Pituustavara).</div>
+      <div class="hint">Pituustavara = tavara jota myydään pituuksittain, esim. räystäspelti. Jokaiselle mitalle oma kappalemäärä; juoksumetrit (jm) lasketaan mitoittain ja yhteensä. Uuden nimikkeen voi lisätä välilehdellä "Nimikkeet, laadut ja paikat" (tyyppi: Pituustavara).</div>
       <div class="card" id="lenPieceCard" style="display:none">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-bottom:10px">
           <div class="card-title" style="margin:0">Mitat varastossa</div>
@@ -789,7 +800,7 @@ const field = (label, id, control, hint) => h('div', { class: 'field' }, h('labe
 const QUICK_LENS = (() => { const a = []; for (let mm = 1800; mm <= 6000; mm += 300) a.push(mm / 1000); a.push(3.5, 4.0); return a.sort((x, y) => x - y); })();
 function openNewLot(preset) {
   const avail = lotItems();
-  if (!avail.length) { showToast('Lisää ensin nippu-nimike välilehdellä "Nimikkeet ja laadut"', 'error'); setTab('items'); return; }
+  if (!avail.length) { showToast('Lisää ensin nippu-nimike välilehdellä "Nimikkeet, laadut ja paikat"', 'error'); setTab('items'); return; }
   const st = { saving: false, rows: [] }; // rows: {len: string, qty: string}
   const p = preset || {};
   const iItem = makeCombo({ id: 'nlItem', placeholder: 'Hae nimikettä…' });
@@ -955,7 +966,7 @@ function parsePackageList(text) {
 
 function openBulkLots() {
   const avail = lotItems();
-  if (!avail.length) { showToast('Lisää ensin nippu-nimike välilehdellä "Nimikkeet ja laadut"', 'error'); setTab('items'); return; }
+  if (!avail.length) { showToast('Lisää ensin nippu-nimike välilehdellä "Nimikkeet, laadut ja paikat"', 'error'); setTab('items'); return; }
   const st = { saving: false, rows: [] }; // rows: {no, qty: string, touched, len: string, lenTouched, err}
   const iItem = makeCombo({ id: 'bkItem', placeholder: 'Hae nimikettä…' });
   iItem.setOptions(avail.map((i) => ({ id: i.id, label: i.name })));
@@ -1383,7 +1394,7 @@ function renderPieces() {
   const pq = $('#pieceSearch').value;
   const list = items.filter((i) => i.kind === 'piece' && (i.active || num(bal.get(i.id)) > 0) && matchesQuery(i.name, pq) && pieceCatOk(i));
   const head = h('div', { class: 'tr head cols-pieces' }, h('div', null, 'Nimike'), h('div', null, 'Yksikkö'), h('div', { class: 'r' }, 'Saldo'), h('div', null, ''));
-  if (!list.length) { $('#pieceList').replaceChildren(head, h('div', { class: 'empty' }, pq.trim() || $('#pieceCat').value ? 'Ei hakutuloksia.' : 'Ei kappaletavara-nimikkeitä. Lisää ensimmäinen välilehdellä "Nimikkeet ja laadut" (tyyppi: Kappaletavara).')); return; }
+  if (!list.length) { $('#pieceList').replaceChildren(head, h('div', { class: 'empty' }, pq.trim() || $('#pieceCat').value ? 'Ei hakutuloksia.' : 'Ei kappaletavara-nimikkeitä. Lisää ensimmäinen välilehdellä "Nimikkeet, laadut ja paikat" (tyyppi: Kappaletavara).')); return; }
   const row = (i) => h('div', { class: 'tr cols-pieces' },
     h('div', null, h('div', null, i.name + (i.active ? '' : ' (ei käytössä)')), locsText(i.id) ? h('div', { class: 'locs' }, '📍 ' + locsText(i.id)) : null),
     h('div', null, i.unit), h('div', { class: 'r mono', style: 'font-weight:600' }, fint.format(num(bal.get(i.id)))),
@@ -1484,7 +1495,7 @@ function renderLengthItems() {
   const all = base.filter((i) => matchesQuery(i.name, lq) && pieceCatOk(i));
   if (!all.length) {
     $('#lenPieceCard').style.display = 'none'; $('#lenPieceTiles').style.display = 'none';
-    $('#lengthList').replaceChildren(h('div', { class: 'empty card' }, base.length && (lq.trim() || $('#pieceCat').value) ? 'Ei hakutuloksia.' : 'Ei pituustavara-nimikkeitä. Lisää ensimmäinen välilehdellä "Nimikkeet ja laadut" (tyyppi: Pituustavara).')); return;
+    $('#lengthList').replaceChildren(h('div', { class: 'empty card' }, base.length && (lq.trim() || $('#pieceCat').value) ? 'Ei hakutuloksia.' : 'Ei pituustavara-nimikkeitä. Lisää ensimmäinen välilehdellä "Nimikkeet, laadut ja paikat" (tyyppi: Pituustavara).')); return;
   }
   // Mitat yli kaikkien pituustavara-nimikkeiden (kuten "Pituudet varastossa" nipuissa)
   const lens = new Map();
@@ -1737,7 +1748,7 @@ function invRow(e, flash) {
     act = h('div', { class: 'invcount' }, h('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: () => openLengthCount(e) }, 'Laske mitoittain…'));
   } else {
     nowCell = h('div', { class: 'r mono', style: 'font-weight:600' }, fint.format(e.item ? balOf(e.item.id, loc || null, null) : 0) + ' ' + e.unit);
-    const inp = h('input', { type: 'text', inputmode: 'numeric', maxlength: '6', autocomplete: 'off', 'aria-label': 'Laskettu määrä: ' + e.name, placeholder: 'laskettu' });
+    const inp = h('input', { type: 'text', inputmode: 'numeric', maxlength: '6', autocomplete: 'off', 'aria-label': 'Laskettu määrä: ' + e.name, placeholder: 'määrä' });
     const btn = h('button', { type: 'button', class: 'btn btn-small btn-primary' }, 'Tallenna');
     const go = () => saveCount(e, inp, btn);
     btn.addEventListener('click', go);
