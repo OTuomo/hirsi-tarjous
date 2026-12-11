@@ -1,16 +1,46 @@
-[CLAUDE.md](https://github.com/user-attachments/files/29130309/CLAUDE.md)
-# CLAUDE.md — Okkosen Puutuote Oy tarjousjärjestelmä
+# CLAUDE.md — Okkosen Puutuote Oy tarjousjärjestelmä (julkinen lyhennelmä)
 
-Tämä tiedosto antaa Claudelle kontekstin projektista. Lue tämä aina ensin ennen kuin teet mitään.
+> **Tämä on repon julkinen kopio** (päivitetty 2026-12-11). Ajantasainen ja täydellinen dokumentaatio on Clauden projektissa
+> "Okkosen puutuote" (`CLAUDE.md` + `claude/*.md`) — alla mainitut `claude/…`-tiedostot ovat siellä, eivät tässä repossa.
+> Repo on julkinen: tähän ei kirjoiteta salasanoja, ylläpidon sisäisiä tietoja eikä oikeaa dataa.
+
+Tämä tiedosto antaa Claudelle kontekstin projektista. Lue tämä aina ensin, sitten `claude/ALOITA_TASTA.md` (missä mennään nyt).
+**11.12.2026 alkaen tämä on lyhyt hakemisto** — yksityiskohdat ovat aiheittain `claude/CLAUDE_*.md`-tiedostoissa (taulukko alla).
+Lue vain ne osat, joita työ koskee. Alkuperäinen yksi iso tiedosto jaettiin 11.12. ilman että mitään poistettiin (tarkistettu rivi riviltä);
+jaon jälkeen osiin lisättiin 10.–11.12. muutokset.
+
+---
+
+## Dokumenttikartta — mitä luetaan milloin
+
+| Dokumentti | Sisältö | Lue kun |
+|---|---|---|
+| `claude/ALOITA_TASTA.md` | Missä mennään, seuraava työ, Supabase-sääntö, yhteydet | **Aina chatin alussa** |
+| `claude/TEKEMATTOMAT_TYOT.md` | Kaikki suunnitellut, aloittamattomat työt + Tuomon päätöksiä odottavat | "Mitä on tekemättä?" |
+| `claude/CLAUDE_kanta.md` | Tietokantataulut (customers, products, product_categories, quotes, order_milestones, todos…), hinnoittelukaavat, koodivälit | Kantamuutokset, kyselyt |
+| `claude/CLAUDE_varasto.md` | **Varaston nykytila** (stock_*-taulut v2–v6, RPC:t, lukitus, arvo, sivut) + tuotekategoriat | Varasto, hinnaston Varasto-osio, kategoriat |
+| `claude/CLAUDE_sivut.md` | Kaikki sivut ja niiden ominaisuudet, valikot, teemat, testit | Mikä tahansa sivumuutos |
+| `claude/CLAUDE_tarjous.md` | tarjous.html / myymala.html / print_quote: statukset, myymälä, alennukset, ALV, mallipohjat, lisäalennus, piilotetut rivit, asiakkaan muokkaus, pakkauslista | Tarjous- ja myymälätyö |
+| `claude/CLAUDE_kalenteri.md` | Merkkipaalut, kahvihuoneen tuloste, kuukauden tulostus, tehtävät kalenterissa | Kalenteri, merkkipaalut |
+| `claude/CLAUDE_suunnitelmat.md` | Suunnitellut mutta aloittamattomat isot kokonaisuudet: ostotilaukset, ohjejärjestelmä | Kun jokin niistä aloitetaan |
+| `claude/CLAUDE_muistisaannot.md` | Opitut sudenkuopat ja tekniset muistisäännöt, varmuuskopiot | **Ennen koodausta** (silmäile) |
+| `claude/CLAUDE_historia.md` | Korjattujen bugien ja insidenttien tarinat, vanha TODO-lista (17.11.) | Vain tarvittaessa |
+| `claude/VARASTO_vaihe25…`, `…vaihe27…`, `…vaihe28…`, `…vaihe29…` | Varastovaiheiden yksityiskohdat, päätökset, testit | Varastotyön taustaksi |
+| `claude/TURVALLISUUS_sessio_2026-10-17.md` | Tietoturvasessiot + **pg_dump-ohje** ("Muistettavaa") | Ennen kantamuutosta (pg_dump) |
+| `claude/MALLIPOHJAT_hintavalinta_2026-11-05.md` | Kopioinnin/mallin hintavalinta 5.11. | Mallipohjatyö |
+| `ROADMAP.md`, `todo.txt` | **Arkisto 17.11.2026 asti** (vaiheet 1–26, valmistuneet). Uudet vaiheet: vaihe-dokumentit + ALOITA_TASTA; tekemättömät: TEKEMATTOMAT_TYOT.md | Historia |
+| `*.sql` (`claude/`) | Ajetut migraatiot ja peruutukset (kategoriat, varasto v2–v6) | Kantatyö |
 
 ---
 
 ## Projekti lyhyesti
 
 Okkosen Puutuote Oy:lle rakennetaan selainpohjainen tarjousjärjestelmä joka korvaa vanhan Access-tietokannan. Stack: Supabase (tietokanta) + GitHub Pages (frontend). Kustannus ~0 €/kk.
+Nykyään mukana myös myymäläkassa, kalenteri, laskutusseuranta, metsälog ja varasto (inventaario, varaston arvo, lukitus).
 
-**Yrittäjä:** Tuomo (otuomo @ GitHub)  
+**Yrittäjä:** Tuomo (otuomo @ GitHub)
 **Tyyli:** Rempseä, voi väittää vastaan jos on väärässä. Tuomo on verkkanen — suunnitellaan ensin, tehdään sitten.
+**Käyttäjät:** Tuomo (omistaja), Sanna (toimisto, syöttää inventaarion), 2 työntekijää, Tomi (ylläpito/kehittäjä, työskentelee Clauden kanssa). Yhteinen tunnus myynti@okkosenpuutuote.com; rooleja ei ole (kaikilla kirjautuneilla kaikki oikeudet).
 
 ---
 
@@ -33,219 +63,58 @@ Okkosen Puutuote Oy:lle rakennetaan selainpohjainen tarjousjärjestelmä joka ko
 | Asia | Arvo |
 |------|------|
 | Supabase URL | `https://iofjnoxvksbaqorqaydh.supabase.co` |
+| Supabase-projekti | `hirsi-tarjous`, id `iofjnoxvksbaqorqaydh` (organisaatio Okkosen Puutuote) |
 | Anon key | `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlvZmpub3h2a3NiYXFvcnFheWRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU4MjYzNjcsImV4cCI6MjA5MTQwMjM2N30.7aYtakimbUHcxyv6Jco2ggt4VdS2F68xydTbi9suAPo` |
-| Repo | `https://github.com/otuomo/hirsi-tarjous` |
+| Repo | `https://github.com/otuomo/hirsi-tarjous` (julkinen) |
 | GitHub Pages | `https://otuomo.github.io/hirsi-tarjous/` |
 | Sivut | `/orders/`-kansiossa |
+| Testit | `/tests/`-kansiossa (ohje `tests/README.md`) |
 
-**TÄRKEÄÄ:** Tiedostot GitHubiin **aina drag & drop** — ei copy-pastea, enkoodaus menee rikki!
+**Julkaisu (2026-11-19 alkaen, tarkennettu 2026-12-09):** Claude on yhdistetty repoon suoraan (Tomin oma GitHub-tili `Eltsu2013` on repon
+collaborator ja Clauden GitHub-sovellus on asennettu OTuomo-tilille hirsi-tarjous-repolle). Repo liitetään chattiin (add_repo, push-oikeus).
+Claude tekee muutokset gitillä ja pushaa **suoraan mainiin — vasta kun Tomi on hyväksynyt** (kysy joka kerta, selvästi omana kappaleenaan
+viestin lopussa). `main`-haara julkaistaan GitHub Pagesiin automaattisesti (viive muutamia minuutteja), joten jokainen push mainiin menee
+suoraan käyttäjille. Clauden työtilasta ei pääse otuomo.github.io:hon → julkaistun version tarkistaa Tomi selaimesta (versioleima, Ctrl+Shift+R).
+Repo on **julkinen** — älä koskaan vie sinne salasanoja, service_role-avainta, oikeaa asiakas-/varastodataa tai muita salaisuuksia
+(anon-avain on tarkoitettu julkiseksi; testidata synteettistä).
 
----
+**Kantamuutokset:** vain Tomin hyväksynnällä, ensin varmuuskopio (pg_dump) ja testi PGlitellä (`tests/kanta/`). Ohjeet ja tarkistussäännöt ovat projektin dokumenteissa.
 
-## Tietokanta (Supabase)
+**Käsin lataus (jos joskus tarvitaan):** tiedostot GitHubiin **aina drag & drop** — ei copy-pastea, enkoodaus menee rikki!
 
-### customers ✅ VALMIS
-```
-id, created_at, name, email, email2, phone, address, city, notes,
-customer_number, contact_person, business_id,
-billing_address, billing_postal_code, billing_city, billing_country,
-ovt_number, is_active
-```
-- Funktio `next_customer_number()` ✅
+**Kansio (2026-11-02):** kaikki sivut ja `auth-guard.js` kuuluvat repon **`orders/`-kansioon**. Drag & drop tehdään orders-kansion
+sisältä (Add file → Upload files), EI repon juureen — kerran päivitetyt sivut päätyivät vahingossa juureen ja jouduttiin siirtämään.
+Paikallinen `Documents\GitHub\hirsi-tarjous` on VANHA klooni (huhtikuu 2026) — älä muokkaa sitä; ota ajantasaiset tiedostot GitHubista.
 
-### products ✅ VALMIS
-```
-id, created_at, code, name, unit, price, vat_percent, category, active,
-pricing_model, ostohinta, kate_percent, kuutiohinta,
-tyosto_kuutio, salvostus_kuutio, leveys, mitta, kpl,
-aihio_leveys, aihio_paksuus
-```
-- 121 tuotetta siirretty Accessista ✅
-- Unique constraint: `products_code_unique`
-- ALV 25.5% kaikilla
-- Hinnoittelumallit: `simple` / `cubic`
-- **TÄRKEÄÄ:** Hinnoittelussa käytetään aihiomittoja (aihio_leveys, aihio_paksuus), ei valmismittoja!
+**Versiostempeli (2026-09-28):** jokainen Claudelta toimitettu HTML-tiedosto
+alkaa näkymättömällä kommentilla heti `<!DOCTYPE html>`:n jälkeen, esim.
+`<!-- Claude-versio: 2026-09-28 20:15 -->`. Alun perin tämä esti vahingossa vanhan/väärän kopion
+(esim. Downloads-kansion numeroidun duplikaatin) lataamisen GitHubiin käsin. Syntyi kun
+`print_kalenteri.html` ja `print_quote.html` päätyivät vahingossa vanhoilla versioilla
+ylikirjoitetuiksi GitHubissa (ks. `claude/CLAUDE_historia.md` "Vahingossa ylikirjoitetut tiedostot") —
+molemmat jouduttiin palauttamaan git-historiasta. Käytäntö jatkuu myös suorien pushien kanssa,
+koska leima näkyy myös selaimen "Näytä lähdekoodi" -näkymässä ja helpottaa tarkistamaan mikä versio on livenä.
 
-### quotes ✅ VALMIS — LAAJENNETTU
-```
-id, created_at, customer_id, quote_number, valid_until, status, notes,
-total_net, total_vat, total_gross, sections_json, delivery_type,
-footer_text, discount_amount, is_template, template_name,
-delivery_week, prod_tuotannossa, prod_valmis, prod_toimitettu
-```
-- `delivery_week` — toimitusviikko muodossa `2026-32`
-- `prod_tuotannossa`, `prod_valmis`, `prod_toimitettu` — tuotannon etenemistäpät
-- Funktio `next_quote_number()` — muoto 2026-001 ✅
-
-### quote_items — luotu, ei aktiivisessa käytössä
-### quote_text_templates ✅ luotu, is_default autolataus
-
-### todos ✅ LUOTU
-```
-id, created_at, user_id, title, notes, due_date, due_time, due_week,
-is_shared, is_done, done_at, priority
-```
-- `priority`: 'high' | 'normal' | 'low'
-- `is_shared`: true = näkyy kaikille, false = vain omistajalle
-- `due_time` — kellonaika (time-tyyppi)
-
-### absences ✅ LUOTU
-```
-id, created_at, user_id, start_date, end_date, type, notes
-```
-- `type`: 'loma' | 'sairaus' | 'muu'
-
-### checklists ✅ LUOTU
-```
-id, created_at, user_id, name, is_shared
-```
-
-### checklist_items ✅ LUOTU
-```
-id, created_at, checklist_id, text, is_done, sort_order
-```
-- `checklist_id` viittaa checklists-tauluun, ON DELETE CASCADE
-
-### orders / time_tracking / maintenance_log — ei luotu
-
-**RLS:** päällä kaikilla tauluilla, kirjautuneet = täydet oikeudet ✅
+**Dokumentaatio:** Clauden projektin dokumentit ovat totuudenlähde (Tomi ei pidä kopioita muualla). Repon `CLAUDE.md` on julkinen
+lyhennelmä tästä hakemistosta (ilman varmuuskopioinnin yksityiskohtia). Repon `PROJEKTI.md` ja `todo` ovat vanhoja eikä niitä ylläpidetä.
+**Dokumentointirutiini (Tomin sääntö 9.12.):** Claude muistuttaa välillä "Päivän päätteeksi muista sanoa: päivitä dokumentit." Kun Tomi sanoo sen:
+päivitä `claude/ALOITA_TASTA.md`, työn oma dokumentti, `claude/TEKEMATTOMAT_TYOT.md` ja muuttuneet `claude/CLAUDE_*.md`-osat; lopuksi
+aloituslause seuraavaan chattiin. Isot dokumentit kirjoitetaan projektiin tiedostosta (`project_write` + `local_path`), ei koko tekstiä viestissä.
 
 ---
 
-## Sivut (kaikki GitHubissa ✅)
+## Tärkeimmät periaatteet (yksityiskohdat `claude/CLAUDE_muistisaannot.md`)
 
-| Sivu | Kuvaus |
-|------|--------|
-| login.html | Kirjautuminen |
-| auth-guard.js | Suojaus kaikille sivuille |
-| asiakkaat.html | Asiakashallinta |
-| hinnasto.html | Tuotteet, 2 hinnoittelumallia, mobiilikorttinäkymä |
-| tarjous.html | Tarjouslomake — sticky header, tuotantotäpät, toimitusviikko |
-| tarjoukset.html | Listaus, statukset, mallipohjat välilehdellä, mobiili ✅ |
-| print_quote.html | Tulostus asiakkaalle |
-| print_supply.html | Sisäinen tarvikkelista |
-| kalenteri.html | Kuukausikalenteri — toimitukset + poissaolot, vaalea teema ✅ |
-| todo.html | Muistilista — tehtävät + listat (Supabase) ✅ |
+- Suunnitellaan ensin, koodataan vasta Tomin hyväksynnän jälkeen. Kysy aina kun jokin on epäselvää tai muutos voi vaikuttaa muualle.
+- Kanta ensin (migraatio + PGlite-testi + pg_dump), sitten sivut. Sivujen pitää toimia myös ennen migraatiota, jos mahdollista.
+- Jokainen muutos testataan: Playwright + mock-Supabase (`tests/`), kanta PGlitellä; lisäksi negatiivinen kontrolli (uusi testi vanhaa koodia vastaan).
+- Ei jaettuja JS-moduuleita (jokainen sivu itsenäinen; common.js suunnitteilla). Käyttäjän tekstit DOM-kutsuilla tai `esc()`:llä, `.select()`-tarkistus kirjoituksissa.
+- Älä kovakoodaa ALV-kerrointa, kategorioita tai koodivälejä. Viikot `YYYY-WW` nollatäytettynä. Päivämäärät ilman `toISOString()`-ansaa.
+- Hinnastoon linkitetyn varastonimikkeen **nimi ja kategoria tulevat hinnastosta** (triggerit, migraatio v6).
+- Tyylit: tumma teema (tarjous, myymälä, tarjoukset, hinnasto, asiakkaat), vaalea (kalenteri, todo, varasto) — ks. `claude/CLAUDE_sivut.md`.
 
----
-
-## Hinnoittelulogiikka
-
-### Malli A — cubic (hirret, sahatavara, höylätty)
-```
-myynti_kuutio = (kuutiohinta + tyosto_kuutio + salvostus_kuutio) × (1 + kate%)
-hinta_jm      = myynti_kuutio × aihio_leveys × aihio_paksuus / 1 000 000
-```
-
-### Malli B — simple (kaikki muu)
-```
-hinta = ostohinta × (1 + kate%) × kpl
-```
-
----
-
-## Tuotekoodivälit kategorioittain
-
-| Kategoria | Väli |
-|-----------|------|
-| Työ | 0–99 |
-| Työ, Rakennustyö | 100–199 |
-| Sahatavara | 1000–1999 |
-| Hirret | 2000–2999 |
-| Höylätty | 3000–3999 |
-| Pienrauta | 4000–4999 |
-| Tarvikkeet | 5000–5999 |
-| Ovet ja ikkunat | 6000–6999 |
-| Kattotarvikkeet | 7000–7999 |
-| Vakiomallit | 9000–9999 |
-
----
-
-## Tyyli
-
-### Tumma teema (tarjous.html, tarjoukset.html, hinnasto.html, asiakkaat.html)
-- Tausta: `#1c1a14`, Paneeli: `#2a2720`
-- Pääväri: amber `#d97706`
-- Fontit: IBM Plex Sans + IBM Plex Mono
-- Mobiili: korttinäkymä alle 640px
-
-### Vaalea teema (kalenteri.html, todo.html)
-- Tausta: `#faf7f2`, Paneeli: `#ffffff`, Reunat: `#e0d4c4`
-- Sama amber-korostus
-
----
-
-## Tarjouslogiikka
-
-### Toimitusasteet ⚠️ KORJATTAVA
-Koodissa on vielä: Hirsitoimitus, Puuosatoimitus, Valmistoimitus, Nouto tehtaalta, Toimitettu
-**Pitää poistaa:** Nouto tehtaalta ja Toimitettu
-**Lopullinen lista:** Hirsitoimitus, Puuosatoimitus, Valmistoimitus
-
-### Statukset
-`DRAFT` → `IN_PROGRESS` → `QUOTED` → `ORDERED` → `COMPLETED` → `ARCHIVED`
-Lisäksi: `MODEL` (mallipohjille, is_template=true)
-
-### Toimitusviikko
-Tallennetaan muodossa `2026-32`. Nyt vapaa tekstikenttä — **pitää muuttaa viikkoselaimen UI:ksi.**
-Viikkoselain: näyttää "Vko 32 (4.8.–10.8.2026)", nuolinapit ‹ ›, ottaa vuodenvaihteet huomioon.
-
-### Tuotannon etenemistäpät
-Näkyy tarjous.html:ssä kun status on ORDERED tai COMPLETED:
-- Tuotannossa / Valmis noutoon/lähetykseen / Toimitettu
-Tallentuu automaattisesti heti täppäystä.
-
-### Vakiomallit Supabasessa
-- Harjusauna (is_template=true) ✅
-- Täyspohja (is_template=true) ✅
-
----
-
-## Kirjautumisongelmat ⚠️ SEURAAVAN CHATIN ENSIMMÄINEN TEHTÄVÄ
-
-**Ongelma 1:** Uloskirjautuminen puuttuu kokonaan kaikista sivuista.
-**Ongelma 2:** Järjestelmä kirjaa käyttäjän ulos yllättävissä tilanteissa — syy epäselvä, todennäköisesti auth-guard.js:n sessiotarkistuslogiikassa ongelma tai Supabase session refresh ei toimi.
-
-**Miten korjata:**
-1. Pyydä Tuomolta auth-guard.js tiedosto (ei ole chatissa)
-2. Tutki sessiotarkistuslogiikka — onko `onAuthStateChange` käytössä?
-3. Lisää logout-nappi nav-valikkoon jokaiselle sivulle
-4. Varmista että session refresh toimii (Supabase hoitaa automaattisesti jos `autoRefreshToken: true`)
-
----
-
-## TODO — Tärkeysjärjestyksessä
-
-### 1. KRIITTINEN — Kirjautumisongelmat
-- [ ] auth-guard.js: uloskirjautumisnappi + sessio-ongelma korjaus
-
-### 2. tarjous.html
-- [ ] Toimitusviikkoselain (viikko-UI nuolilla, tallentaa 2026-32 muodossa)
-- [ ] Poista toimitusasteista Nouto tehtaalta + Toimitettu
-
-### 3. Uudet sivut
-- [ ] tuotanto.html — tarjoukset.html-klooni, vain ORDERED+COMPLETED, ei muokkausnapit
-- [ ] koneet.html — kysytään ensin Tuomolta Accessin konelista
-
-### 4. Integrointia
-- [ ] Kalenteri + todo linkitys — due_week näkyy kalenterissa
-- [ ] Vakiotekstien hallinta — quote_text_templates CRUD (modaali tarjous.html:ssä)
-
-### 5. Myöhemmin
-- [ ] Kadso CSV-tuonti — odottaa Tuomolta: täsmäävätkö koodit hinnastoon?
-- [ ] orders-taulu + tilausvirta
-- [ ] Työajanseuranta (tyoaika.html)
-- [ ] Access-historia import (Laskut1.txt + Myynnit1.txt)
-- [ ] Ulkoasun viimeistely (erillinen chat)
-- [ ] Roolipohjaiset oikeudet
-
----
-
-## Muistiinpanot
-
-- Käyttäjiä: Tuomo (omistaja), Sanna (toimisto/vaimo), 2 työntekijää, Tomi (ylläpito/kehittäjä)
-- GitHub Desktop käytössä — Tuomo mergettää Coden haarat mainiin
-- Claude Code käytössä isompiin muutoksiin — CLAUDE.md on Coden kontekstitiedosto
-- Supabase ilmainen: 500MB, 2GB kaistaa/kk
-- Yritys vaihtoi Tmi → Oy vuodenvaihteessa 2025→2026
-- Toimitusviikko muodossa `2026-32` — käyttäjät eivät aina muista tätä, siksi viikkoselain tärkeä
+## Kirjautuminen
+`auth-guard.js` suojaa kaikki sivut ja lisää jokaiselle sivulle Kirjaudu ulos -napin (+ käyttäjän sähköpostin), `signOut({ scope: 'local' })`.
+11.12.2026 poistettiin sivujen omat ylimääräiset uloskirjautumisnapit (varasto, laskutus, kalenteri, todo). **Tomi 11.12.: järjestelmä ei ole
+kirjannut ketään yllättäen ulos — ongelma oli vain ylimääräiset napit.** Vanha kuvaus "uloskirjautuminen puuttuu / yllättävät uloskirjautumiset"
+on vanhentunut (arkistoitu `claude/CLAUDE_historia.md`:hen).
