@@ -90,6 +90,13 @@ with sync_playwright() as p:
     check('Takautuvan saldon virhe näytetään sellaisenaan', m.startswith('Saldo ei riitä päivänä 5.12.2026'), m)
     m = pg.evaluate("dbErrorMsg({ code: '23514', message: 'Saldo ei riitä: tällä nipulla/pituudella ei ole saldoa' })")
     check('Tavallinen saldovirhe ennallaan', m.startswith('Saldo ei riitä: otettava määrä'), m)
+    hdr = pg.inner_text('.header-right')
+    check('Yläpalkissa Varaston arvo -linkki', pg.get_attribute('.header-right a[href="print_varastoarvo.html"]', 'target') == '_blank' and 'Varaston arvo' in hdr, hdr)
+    check('Sivulla ei omaa uloskirjautumisnappia (auth-guard.js lisää sen)', pg.query_selector('#logoutBtn') is None and 'Kirjaudu ulos' not in hdr, hdr)
+    for t in ['lots', 'pieces', 'inv', 'items']:
+        pg.evaluate("(t) => setTab(t)", t)
+        if not pg.is_visible('.header-right a[href="print_varastoarvo.html"]'): check('Varaston arvo näkyy välilehdellä ' + t, False); break
+    else: check('Varaston arvo näkyy kaikilla välilehdillä', True)
     check('Ei JS-virheitä', not errs, errs)
     b.close()
 

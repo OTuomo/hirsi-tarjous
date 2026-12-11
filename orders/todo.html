@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-11-02 18:55 -->
+<!-- Claude-versio: 2026-12-11 20:00 — tupla-uloskirjautumisnappi pois -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -127,7 +127,6 @@ select option{background:var(--panel);}
       <input type="checkbox" id="showDone" onchange="renderAll()" style="accent-color:var(--accent);width:auto;">
       Nayta tehdyt
     </label>
-    <button class="btn-logout" onclick="logout()">Kirjaudu ulos</button>
   </div>
 </header>
 <div class="page">
@@ -218,7 +217,7 @@ document.addEventListener("click", function() {
 });
 
 async function logout() {
-  await scl.auth.signOut();
+  await scl.auth.signOut({ scope: 'local' });
   window.location.href = 'login.html';
 }
 

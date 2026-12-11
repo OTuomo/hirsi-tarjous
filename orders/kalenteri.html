@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-11-02 18:55 -->
+<!-- Claude-versio: 2026-12-11 20:00 — tupla-uloskirjautumisnappi pois -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -689,7 +689,6 @@
   <h1>Kalenteri</h1>
   <div class="header-right">
     <a class="btn-logout" href="print_kalenteri.html" target="_blank" rel="noopener" title="Avaa tulostettava kahvihuoneen kalenteri uuteen välilehteen">🖨 Tulosta kahvihuone</a>
-    <button class="btn-logout" onclick="logout()">Kirjaudu ulos</button>
   </div>
 </header>
 
@@ -896,7 +895,7 @@ function toggleNav(e) {
 document.addEventListener('click', () => document.getElementById('navDropdown').classList.remove('open'));
 
 async function logout() {
-  await db.auth.signOut();
+  await db.auth.signOut({ scope: 'local' });
   window.location.href = 'login.html';
 }
 

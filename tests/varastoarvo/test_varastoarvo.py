@@ -208,7 +208,8 @@ with sync_playwright() as p:
     pg.screenshot(path=str(OUT / 'mobiili.png'), full_page=True)
     pg.context.close()
     vs = (ROOT / 'varasto.html').read_text(encoding='utf-8')
-    check('varasto.html: linkki raporttiin Niput- ja Kappaletavara-välilehdillä', vs.count('href="print_varastoarvo.html"') == 2)
+    hdr = vs[vs.index('<div class="header-right">'):vs.index('</header>')]
+    check('varasto.html: linkki raporttiin yläpalkissa (näkyy kaikilla välilehdillä), ei tuplana', vs.count('href="print_varastoarvo.html"') == 1 and 'print_varastoarvo.html' in hdr, hdr)
     b.close()
 
 ok = sum(1 for _, c in results if c)

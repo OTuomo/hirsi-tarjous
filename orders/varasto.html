@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-11 19:30 — tapahtumapäivä kirjauksiin (migraatio v5) -->
+<!-- Claude-versio: 2026-12-11 20:00 — Varaston arvo yläpalkkiin, tupla-uloskirjautuminen pois -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -191,7 +191,7 @@
   </div>
   <h1>Varasto</h1>
   <div class="header-right">
-    <button class="btn-logout" id="logoutBtn" type="button">Kirjaudu ulos</button>
+    <a class="btn-logout" href="print_varastoarvo.html" target="_blank" rel="noopener" style="text-decoration:none" title="Varaston arvo ostohinnoilla (alv 0), päivälle ja lukittuna; lataus Exceliin/CSV:ksi">💶 Varaston arvo</a>
   </div>
 </header>
 
@@ -214,7 +214,6 @@
         <div class="field" style="flex:0 1 220px"><label class="label" for="fLoc">Paikka</label><select id="fLoc"></select></div>
         <div class="field" style="flex:1 1 180px"><label class="label" for="fSearch">Nippunumero tai huomio</label><input type="text" id="fSearch" maxlength="40" autocomplete="off" placeholder="haku…"></div>
         <button class="btn" id="printBtn" type="button">🖨 Tulosta nippuraportti…</button>
-        <a class="btn" href="print_varastoarvo.html" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" title="Varaston arvo ostohinnoilla (alv 0), lataus Exceliin/CSV:ksi">💶 Varaston arvo</a>
         <button class="btn" id="bulkBtn" type="button">+ Pikasyöttö (monta nippua)</button>
         <button class="btn btn-primary" id="newLotBtn" type="button">+ Uusi nippu</button>
       </div>
@@ -236,7 +235,6 @@
       <div class="field" style="max-width:420px;flex:1 1 260px"><label class="label" for="pieceSearch">Hae nimikettä</label><input type="text" id="pieceSearch" maxlength="60" autocomplete="off" placeholder="kirjoita nimen osa…"></div>
       <div class="field" id="pieceCatWrap" style="flex:0 1 240px;display:none"><label class="label" for="pieceCat">Kategoria</label><select id="pieceCat"></select></div>
       <button class="btn" id="printBtnOther" type="button">🖨 Tulosta kappaletavara…</button>
-      <a class="btn" href="print_varastoarvo.html" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" title="Varaston arvo ostohinnoilla (alv 0), lataus Exceliin/CSV:ksi">💶 Varaston arvo</a>
     </div>
     <div class="hint">Kappaletavara = tavara jolla on vain määrä (ei pituuksia). Uuden nimikkeen voi lisätä välilehdellä "Nimikkeet, laadut ja paikat".</div>
     <div class="tablewrap"><div class="tbl" style="min-width:740px" id="pieceList"></div></div>
@@ -457,7 +455,8 @@ let products = null;       // hinnasto inventaarion hakua varten (ladataan taust
 // ── Nav / uloskirjautuminen ───────────────────────────────────────────
 $('#navBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#navDropdown').classList.toggle('open'); });
 document.addEventListener('click', () => $('#navDropdown').classList.remove('open'));
-$('#logoutBtn').addEventListener('click', async () => { await db.auth.signOut(); window.location.href = 'login.html'; });
+// Uloskirjautumisnapin lisää auth-guard.js (kirjaa ulos vain tältä laitteelta). Sivun oma nappi poistettu 11.12.2026:
+// se oli tupla ja kirjasi tunnuksen ulos kaikilta laitteilta (signOut ilman scope: 'local').
 
 // ── Välilehdet ────────────────────────────────────────────────────────
 const TABS = ['lots', 'pieces', 'inv', 'items'];
