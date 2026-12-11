@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-11 17:30 — varaston arvo -raportti -->
+<!-- Claude-versio: 2026-12-11 19:30 — arvo päivälle + inventaarion lukitus (migraatio v5) -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -87,8 +87,36 @@
   .toolbar button:disabled { opacity: .5; cursor: not-allowed; }
   .toolbar a { align-self: center; font-size: 13px; color: #555; margin-right: 6px; }
   .loading { text-align: center; padding: 40px; font-size: 14px; color: #888; }
+  .dayctl { display: inline-flex; align-items: center; gap: 6px; background: #fff; border: 1px solid #bbb; border-radius: 4px; padding: 3px 8px; font-size: 13px; }
+  .dayctl input { font: inherit; border: none; padding: 3px 0; }
+  .locks { max-width: 190mm; margin: 0 auto 10px; background: #fff; border: 1px solid #ddd; border-radius: 4px; padding: 8px 12px; font-size: 13px; }
+  .locks h3 { font-size: 13px; margin-bottom: 4px; }
+  .locks table { width: 100%; border-collapse: collapse; }
+  .locks td, .locks th { padding: 3px 6px; border-bottom: 1px solid #eee; text-align: left; }
+  .locks th { font-weight: 600; color: #555; font-size: 12px; }
+  .locks td.r, .locks th.r { text-align: right; font-family: 'IBM Plex Mono', monospace; }
+  .locks .st-voimassa { color: #166534; font-weight: 600; } .locks .st-korvattu, .locks .st-avattu { color: #777; }
+  .lock-banner { border: 2px solid #b91c1c; color: #991b1b; background: #fee2e2; border-radius: 3px; padding: 2.5mm 4mm; margin-bottom: 5mm; font-size: 9pt; }
+  .lock-ok { border: 1.5px solid #166534; color: #14532d; background: #dcfce7; border-radius: 3px; padding: 2mm 4mm; margin-bottom: 5mm; font-size: 8.5pt; }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 200; display: flex; align-items: flex-start; justify-content: center; padding: 60px 12px; overflow: auto; }
+  .modal-box { background: #fff; border-radius: 6px; max-width: 520px; width: 100%; padding: 18px 20px; font-size: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.3); }
+  .modal-box h2 { font-size: 17px; margin-bottom: 10px; }
+  .modal-box p { margin: 8px 0; line-height: 1.45; }
+  .modal-box .big { font-family: 'IBM Plex Mono', monospace; font-size: 20px; font-weight: 600; }
+  .modal-box .warn { background: #fef3c7; border: 1px solid #f1d189; color: #92400e; border-radius: 4px; padding: 8px 10px; margin: 8px 0; }
+  .modal-box .err { background: #fee2e2; border: 1px solid #f3b4b4; color: #991b1b; border-radius: 4px; padding: 8px 10px; margin: 8px 0; }
+  .modal-box textarea { width: 100%; font: inherit; border: 1px solid #bbb; border-radius: 4px; padding: 6px 8px; min-height: 60px; }
+  .modal-box label.cb { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; }
+  .modal-box label.cb input { width: 20px; height: 20px; flex-shrink: 0; }
+  .modal-box .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  .modal-box button { border: 1px solid #bbb; background: #fff; border-radius: 4px; padding: 9px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+  .modal-box button.primary { background: #d97706; border-color: #d97706; color: #fff; }
+  .modal-box button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+  .modal-box button:disabled { opacity: .5; cursor: not-allowed; }
   @media screen and (max-width: 720px) {
-    body { padding: 64px 6px 10px; }
+    body { padding: 8px 6px 10px; }
+    .toolbar { position: static; justify-content: flex-start; margin-bottom: 8px; }
+    .locks { overflow-x: auto; }
     .page-wrap { padding: 6mm 4mm 10mm; overflow-x: auto; }
     .doc-header { flex-wrap: wrap; }
   }
@@ -100,11 +128,17 @@
 
 <div class="toolbar no-print">
   <a href="varasto.html">← Varasto</a>
+  <span id="dayCtl" class="dayctl" style="display:none"><label for="dayInput">Saldo päivänä</label><input type="date" id="dayInput" min="2020-01-01"></span>
+  <a id="lnkCurrent" href="print_varastoarvo.html" style="display:none">← Nykyinen arvo</a>
+  <button type="button" id="btnLock" style="display:none">🔒 Lukitse päivä…</button>
+  <button type="button" id="btnUnlock" style="display:none">🔓 Avaa lukitus…</button>
   <button type="button" id="btnXlsx" disabled>⬇ Excel</button>
   <button type="button" id="btnCsv" disabled>⬇ CSV</button>
   <button type="button" id="btnPrint" class="primary" onclick="window.print()">🖨 Tulosta</button>
 </div>
+<div id="locks" class="locks no-print" style="display:none"></div>
 <div id="root" class="loading">Lasketaan varaston arvoa...</div>
+<div id="modal" class="modal no-print" style="display:none" role="dialog" aria-modal="true"><div class="modal-box" id="modalBox"></div></div>
 
 <script>
 const SUPABASE_URL = 'https://iofjnoxvksbaqorqaydh.supabase.co';
@@ -134,73 +168,22 @@ async function fetchAll(table, cols, build) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// ARVON LASKENTA — saldo × ostohinta (alv 0)
-//  • Hinnaston tuotteeseen linkitetty nimike: hinta hinnastosta
-//      - simple: ostohinta €/kpl (pituustavara, jonka hinnastoyksikkö jm/m: €/jm)
-//      - cubic:  kuutiohinta €/m³ × m³ (m³ aihiomitoista)
-//  • Varaston oma nimike: stock_items.unit_cost — nippu €/m³, pituustavara €/jm, kappaletavara €/yks.
-//  • Hinta puuttuu tai on 0 → arvoa ei lasketa, nimike listataan "Hinta puuttuu" -osioon.
-//  Laskutapa on yhdessä paikassa (valueRows), jotta sen voi myöhemmin vaihtaa (esim. FIFO saapumishinnoista).
+// ARVO — lasketaan kannassa (stock_value_lines, migraatio v5), jotta raportti ja lukitus laskevat täsmälleen samoin.
+// Hintasäännöt: hinnaston tuote → ostohinta (pituustavara jm-yksiköllä €/jm) tai kuutiohinta × m³;
+// varaston oma nimike → nimikkeen ostohinta (nippu €/m³, pituustavara €/jm, kappale €/yks.). Hinta puuttuu/0 → ei arvoa.
+// Lukitun inventaarion rivit (stock_inventory_lock_lines) ovat samaa muotoa (ilman täydennysohjetta ja ehdokkaita).
 // ═══════════════════════════════════════════════════════════════════════
-const BASIS_UNIT = { m3: 'm³', jm: 'jm' };
-const normUnit = (u) => { const s = String(u || 'kpl').trim(); return s.toLowerCase() === 'kpl' ? 'kpl' : s; };
-
-function valueRows(items, products, balances) {
-  const prodById = new Map(products.map((p) => [p.id, p]));
-  const bal = new Map();
-  for (const b of balances) {
-    const x = bal.get(b.item_id) || { qty: 0, jm: 0, m3: 0, lots: new Set() };
-    x.qty += num(b.qty); x.jm += num(b.jm); x.m3 += num(b.m3);
-    if (b.lot_id) x.lots.add(b.lot_id);
-    bal.set(b.item_id, x);
-  }
-  const rows = [];
-  for (const it of items) {
-    const q = bal.get(it.id);
-    if (!q || q.qty <= 0) continue;
-    const p = it.product_id ? prodById.get(it.product_id) : null;
-    const r = { item: it, product: p, code: p ? p.code : '', name: it.name, kind: it.kind, qty: q.qty, jm: q.jm, m3: q.m3, lots: q.lots.size,
-      category: it.category || (p && p.category) || '', basis: 'kpl', unit: 'kpl', amount: q.qty, price: 0, value: null, warn: [], missing: null, fix: '', candidates: [] };
-    if (p) {
-      if (p.pricing_model === 'cubic') {
-        r.basis = 'm3'; r.price = num(p.kuutiohinta); r.priceSrc = 'kuutiohinta';
-        if (it.kind === 'lot_length') r.amount = q.m3;
-        else {
-          const aL = num(p.aihio_leveys), aP = num(p.aihio_paksuus);
-          if (q.jm > 0 && aL > 0 && aP > 0) { r.amount = q.jm * aL * aP / 1e6; r.warn.push('m³ laskettu hinnaston aihiomitoista ' + fi(aP, 0) + ' × ' + fi(aL, 0) + ' mm'); }
-          else { r.amount = 0; r.missing = 'Kuutiohintainen tuote, mutta m³ ei ole laskettavissa (pituus tai aihiomitta puuttuu)'; }
-        }
-        r.fix = 'Hinnasto → tuote ' + (p.code || '') + ' → Kuutiohinta';
-      } else {
-        const perJm = it.kind === 'length_piece' && /^(jm|m)$/i.test(String(p.unit || '').trim());
-        r.basis = perJm ? 'jm' : 'kpl';
-        r.amount = perJm ? q.jm : q.qty;
-        r.price = num(p.ostohinta); r.priceSrc = 'ostohinta';
-        if (!perJm) r.unit = normUnit(p.unit || it.unit);
-        const pk = num(p.kpl);
-        if (pk && pk !== 1) r.warn.push('Pakkauskoko ' + fi(pk, pk % 1 ? 2 : 0) + ' kpl hinnastossa — tarkista, onko ostohinta pakkauksen vai yhden kappaleen hinta');
-        r.fix = 'Hinnasto → tuote ' + (p.code || '') + ' → Ostohinta';
-      }
-    } else {
-      r.basis = it.kind === 'lot_length' ? 'm3' : it.kind === 'length_piece' ? 'jm' : 'kpl';
-      r.amount = r.basis === 'm3' ? q.m3 : r.basis === 'jm' ? q.jm : q.qty;
-      if (r.basis === 'kpl') r.unit = normUnit(it.unit);
-      r.price = num(it.unit_cost); r.priceSrc = 'nimike';
-      r.fix = 'Varasto → Nimikkeet, laadut ja paikat → ' + it.name + ' → Ostohinta (' + (r.basis === 'm3' ? '€/m³' : r.basis === 'jm' ? '€/jm' : '€/' + r.unit) + ')';
-      if (it.kind === 'lot_length') {
-        // Apu: hinnaston kuutiohintaiset tuotteet samalla aihiomitalla (kumpi päin tahansa)
-        const w = num(it.width_mm), t = num(it.thickness_mm);
-        r.candidates = products.filter((x) => x.pricing_model === 'cubic' && num(x.kuutiohinta) > 0 &&
-          ((num(x.aihio_leveys) === w && num(x.aihio_paksuus) === t) || (num(x.aihio_leveys) === t && num(x.aihio_paksuus) === w)))
-          .sort((a, b) => natCmp(a.code, b.code)).map((x) => ({ code: x.code, name: x.name, price: num(x.kuutiohinta) }));
-      }
-    }
-    if (r.basis !== 'kpl') r.unit = BASIS_UNIT[r.basis];
-    if (!r.missing && !(r.price > 0)) r.missing = r.priceSrc === 'kuutiohinta' ? 'Kuutiohinta puuttuu' : 'Ostohinta puuttuu';
-    if (!r.missing) r.value = r.amount * r.price;
-    rows.push(r);
-  }
-  return rows;
+function mapRow(x) {
+  let cands = x.candidates || [];
+  if (typeof cands === 'string') { try { cands = JSON.parse(cands); } catch (e) { cands = []; } }
+  return {
+    item: { id: x.item_id || '' }, code: x.code || '', name: x.item_name || '', kind: x.kind, category: x.category || '',
+    qty: num(x.qty), jm: num(x.jm), m3: num(x.m3), lots: num(x.lots),
+    basis: x.basis || 'kpl', unit: x.unit || 'kpl', amount: num(x.amount), price: num(x.unit_price),
+    value: x.value === null || x.value === undefined ? null : num(x.value),
+    missing: x.missing_reason || null, warn: x.warn ? String(x.warn).split(' · ') : [], fix: x.fix || '',
+    candidates: Array.isArray(cands) ? cands.map((c) => ({ code: c.code, name: c.name, price: num(c.price) })) : []
+  };
 }
 
 function groupRows(rows, catNames) {
@@ -231,6 +214,9 @@ const MAIN_HEAD = ['Kategoria', 'Koodi', 'Nimike', 'Määrä', 'Yksikkö', 'Osto
 const MISS_HEAD = ['Koodi', 'Nimike', 'Määrä', 'Yksikkö', 'Puute', 'Mistä täydennetään', 'Hinnaston kuutiohintaiset tuotteet samalla aihiomitalla'];
 const priceUnit = (r) => '€/' + r.unit;
 const noteText = (r) => [r.missing ? 'HINTA PUUTTUU' : '', detailText(r), ...r.warn].filter(Boolean).join(' · ');
+// Lukitun inventaarion riveillä ei ole täydennysohjetta tallessa → muodostetaan sama teksti
+const fixText = (r) => r.fix || (r.code ? 'Hinnasto → tuote ' + r.code + ' → ' + (r.basis === 'm3' && r.kind !== 'lot_length' ? 'Kuutiohinta' : 'Ostohinta')
+  : 'Varasto → Nimikkeet, laadut ja paikat → ' + r.name + ' → Ostohinta (' + priceUnit(r) + ')');
 const candText = (r) => r.candidates.map((c) => c.code + ' ' + c.name + ' ' + fi(c.price, 2) + ' €/m³').join(' | ');
 
 function csvCell(v) {
@@ -245,8 +231,7 @@ function buildCsv(R) {
     lines.push([g.name, r.code, r.name, r.amount, r.unit, r.missing ? '' : r.price, priceUnit(r), r.missing ? '' : r.value, noteText(r)]);
   lines.push(['Yhteensä', '', '', '', '', '', '', R.total, R.missing.length ? 'Hinta puuttuu ' + R.missing.length + ' nimikkeeltä — ei mukana summassa' : '']);
   lines.push([]);
-  lines.push(['Saldo', R.stamp]);
-  lines.push(['Arvostus', 'Ostohinta alv 0 % (hinnaston ostohinta / kuutiohinta, varaston omilla nimikkeillä nimikkeen ostohinta)']);
+  for (const m of R.meta) lines.push(m);
   return '﻿' + lines.map((l) => l.map(csvCell).join(';')).join('\r\n') + '\r\n';
 }
 
@@ -314,12 +299,11 @@ function buildXlsx(R) {
   main.push([{ v: 'Yhteensä', s: ST.b }, null, null, null, null, null, null, { f: `SUM(H2:H${last})`, v: Math.round(R.total * 100) / 100, s: ST.beur },
     R.missing.length ? 'Hinta puuttuu ' + R.missing.length + ' nimikkeeltä — ei mukana summassa' : '']);
   main.push([]);
-  main.push(['Saldo', R.stamp]);
-  main.push(['Arvostus', 'Ostohinta alv 0 % (hinnaston ostohinta / kuutiohinta, varaston omilla nimikkeillä nimikkeen ostohinta)']);
+  for (const m of R.meta) main.push(m);
   main.push(['Arvo', 'Määrä × ostohinta. Muuta ostohintaa (sarake F), niin arvo ja summa päivittyvät.']);
 
   const miss = [H(MISS_HEAD)];
-  for (const r of R.missing) miss.push([r.code, r.name, qs(r), r.unit, r.missing, r.fix, { v: candText(r), s: ST.wrap }]);
+  for (const r of R.missing) miss.push([r.code, r.name, qs(r), r.unit, r.missing, r.fix || fixText(r), { v: candText(r), s: ST.wrap }]);
   if (!R.missing.length) miss.push(['', 'Kaikilla nimikkeillä on hinta.']);
 
   const cats = [H(['Kategoria', 'Nimikkeitä', 'Hinta puuttuu', 'Arvo alv 0 (€)'])];
@@ -385,15 +369,15 @@ function renderReport(R) {
     `<tr class="sub"><td></td><td class="l">${esc(g.name)} yhteensä</td><td></td><td></td><td>${eur(g.value)}</td></tr>`).join('');
 
   const missHtml = missCount ? `<div class="sec" id="missing"><h2 class="sectionhead">Hinta puuttuu (${missCount})</h2>
-    <p style="font-size:8.3pt;margin-bottom:2mm">Näiden nimikkeiden arvo ei ole mukana kokonaisarvossa. Täydennä hinta, niin se tulee mukaan seuraavalla latauksella.</p>
+    <p style="font-size:8.3pt;margin-bottom:2mm">${R.mode === 'lock' ? 'Näiden nimikkeiden arvo ei ole mukana lukitussa arvossa. Jos hinnat täydennetään, avaa lukitus ja lukitse päivä uudelleen.' : 'Näiden nimikkeiden arvo ei ole mukana kokonaisarvossa. Täydennä hinta, niin se tulee mukaan seuraavalla latauksella.'}</p>
     <table class="rep"><thead><tr><th class="l">Koodi</th><th class="l">Nimike</th><th>Määrä</th><th class="l">Mistä täydennetään</th></tr></thead><tbody>
     ${R.missing.map((r) => `<tr data-item="${esc(r.item.id)}"><td class="l">${esc(r.code)}</td><td class="l name">${esc(r.name)}<span class="det">${esc(r.missing)}</span></td><td>${esc(fAmount(r))}</td>
-      <td class="l wrap">${esc(r.fix)}${r.candidates.length ? `<span class="det">Hinnastossa samalla aihiomitalla: ${r.candidates.map((c) => esc(c.code + ' ' + c.name + ' ' + fi(c.price, 2) + ' €/m³')).join(' · ')}</span>` : ''}</td></tr>`).join('')}
+      <td class="l wrap">${esc(fixText(r))}${r.candidates.length ? `<span class="det">Hinnastossa samalla aihiomitalla: ${r.candidates.map((c) => esc(c.code + ' ' + c.name + ' ' + fi(c.price, 2) + ' €/m³')).join(' · ')}</span>` : ''}</td></tr>`).join('')}
     </tbody></table></div>` : '';
 
   return `
   <div class="summary">
-    <div class="total-box"><div class="lbl">Varaston arvo yhteensä (ostohinta alv 0 %)</div><div class="val" id="totalVal">${eur(R.total)}</div>
+    <div class="total-box"><div class="lbl">${R.mode === 'lock' ? 'Lukittu varaston arvo ' + esc(fDay(R.lock.lock_date)) : 'Varaston arvo ' + esc(R.dayLabel)} (ostohinta alv 0 %)</div><div class="val" id="totalVal">${eur(R.total)}</div>
       <div class="sub">${fi(R.rows.length - missCount, 0)} nimikettä hinnalla${missCount ? ` · ${missCount} ilman hintaa` : ''}</div></div>
     ${missCount ? `<div class="warn-box" id="missWarn"><b>Hinta puuttuu ${missCount} nimikkeeltä</b> — niiden arvo ei ole mukana summassa. Lista lopussa kohdassa "Hinta puuttuu".</div>` : ''}
   </div>
@@ -404,35 +388,124 @@ function renderReport(R) {
   ${missHtml}
   <div class="note">Arvo = saldo × ostohinta (alv 0 %). Hinnaston tuotteilla ostohinta tulee hinnastosta (kuutiohintaisilla tuotteilla kuutiohinta × m³),
     varaston omilla nimikkeillä nimikkeen ostohinnasta (niput €/m³, pituustavara €/jm). Nippujen m³ lasketaan aihiomitoista. Arvostus: viimeisin ostohinta.
-    Saldo on tulostushetken saldo.</div>`;
+    ${R.mode === 'lock' ? 'Saldo päivän ' + esc(fDay(R.lock.lock_date)) + ' lopussa; hinnat lukitushetkellä (' + esc(fTs(R.lock.created_at)) + '). Lukittua inventaariota ei voi muuttaa.'
+      : R.isToday ? 'Saldo on tulostushetken saldo.' : 'Saldo päivän ' + esc(fDay(R.day)) + ' lopussa kirjausten tapahtumapäivien mukaan; hinnat ovat nykyiset (hintahistoriaa ei ole).'}</div>`;
 }
 
-const R = { rows: [], groups: [], missing: [], total: 0, stamp: '' };
+// ═══════════════════════════════════════════════════════════════════════
+// SIVUN TILA: ?pvm=vvvv-kk-pp (arvo päivän lopussa, oletus tänään) tai ?lukitus=<uuid> (lukittu inventaario)
+// ═══════════════════════════════════════════════════════════════════════
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+function todayLocal() { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+const validDay = (v) => DAY_RE.test(v || '') && v <= todayLocal() && v >= '2020-01-01';
+const fDay = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || ''); return m ? `${+m[3]}.${+m[2]}.${m[1]}` : ''; };
+const fTs = (ts) => { const d = new Date(ts); return isNaN(d) ? '' : `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()} klo ${pad(d.getHours())}.${pad(d.getMinutes())}`; };
+const STATUS_LABEL = { voimassa: 'Voimassa', korvattu: 'Korvattu', avattu: 'Avattu' };
+function dbErrorMsg(error) {
+  console.error('Tietokantavirhe', error);
+  const code = error && error.code, msg = (error && error.message) || '';
+  if (code === '22023' || code === '23514') return msg;
+  if (code === '42501' || code === 'PGRST301' || /permission denied|row-level security|JWT/i.test(msg)) return 'Ei oikeutta tähän toimintoon. Kirjaudu ulos ja sisään ja yritä uudelleen.';
+  if (code === 'PGRST202' || /stock_value_lines|stock_lock_inventory|could not find the function/i.test(msg)) return 'Kannasta puuttuu tarvittava päivitys (migraatio v5).';
+  return 'Toiminto epäonnistui. Yritä uudelleen.';
+}
 
-window.addEventListener('DOMContentLoaded', async () => {
-  const root = document.getElementById('root');
-  try {
-    if (window._authReady) await window._authReady;
-    const [rItems, rProds, rBal, rCats] = await Promise.all([
-      fetchAll('stock_items', 'id,name,kind,unit,product_id,category,unit_cost,width_mm,thickness_mm,active', (q) => q.order('name').order('id')),
-      fetchAll('products', 'id,code,name,unit,category,pricing_model,ostohinta,kuutiohinta,kpl,aihio_leveys,aihio_paksuus', (q) => q.order('code').order('id')),
-      fetchAll('stock_balance_lines', 'item_id,lot_id,length_mm,location_id,qty,jm,m3', (q) => q.order('item_id').order('lot_id').order('length_mm').order('location_id')),
-      db.from('product_categories').select('name,sort_order').order('sort_order').order('name')
-    ]);
-    const err = rItems.error || rProds.error || rBal.error;
-    if (err) { console.error(err); root.textContent = 'Tietojen lataus epäonnistui. Kirjaudu sisään ja yritä uudelleen.'; return; }
-    const catNames = rCats.error ? [] : (rCats.data || []).map((c) => c.name);
+const R = { mode: 'day', day: '', isToday: true, dayLabel: '', lock: null, rows: [], groups: [], missing: [], total: 0, meta: [] };
+let LOCKS = [];
 
-    const now = new Date();
-    R.stamp = `${now.getDate()}.${now.getMonth() + 1}.${now.getFullYear()} klo ${pad(now.getHours())}.${pad(now.getMinutes())}`;
-    R.rows = valueRows(rItems.data, rProds.data, rBal.data);
-    R.groups = groupRows(R.rows, catNames);
-    R.missing = R.groups.flatMap((g) => g.rows.filter((r) => r.missing));
-    R.total = R.rows.reduce((s, r) => s + (r.value || 0), 0);
+// ── Modaali ────────────────────────────────────────────────────────────
+function openModal(html) { const m = document.getElementById('modal'); document.getElementById('modalBox').innerHTML = html; m.style.display = 'flex'; }
+function closeModal() { document.getElementById('modal').style.display = 'none'; document.getElementById('modalBox').innerHTML = ''; }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
-    const content = R.rows.length ? renderReport(R) : '<div class="empty">Varastossa ei ole saldoa.</div>';
-    root.className = '';
-    root.innerHTML = `
+function openLockDialog() {
+  const missing = R.missing.length;
+  const existing = LOCKS.find((l) => l.lock_date === R.day && l.status === 'voimassa');
+  openModal(`<h2>Lukitse inventaario ${esc(fDay(R.day))}</h2>
+    <p>Varaston arvo päivän ${esc(fDay(R.day))} lopussa:</p>
+    <p class="big">${eur(R.total)}</p>
+    <p>${fi(R.rows.length, 0)} nimikettä${missing ? `, joista ${missing} ilman hintaa` : ''}.</p>
+    ${missing ? `<div class="warn"><b>Hinta puuttuu ${missing} nimikkeeltä.</b> Ne jäävät lukitukseen ilman arvoa. Täydennä hinnat ensin, jos mahdollista (lista raportin lopussa).</div>` : ''}
+    ${R.isToday ? '<div class="warn"><b>Lukitset tämän päivän.</b> Tälle päivälle ei voi lukituksen jälkeen kirjata mitään (myynnit, saapumiset, laskennat), ennen kuin lukitus avataan. Yleensä päivä lukitaan vasta seuraavana päivänä.</div>' : ''}
+    ${existing ? '<div class="warn">Tälle päivälle on jo lukitus. Uusi lukitus korvaa sen; vanha jää näkyviin merkinnällä "korvattu".</div>' : ''}
+    <p>Lukituksen jälkeen kirjauksia päivälle ${esc(fDay(R.day))} tai sitä aiemmille päiville ei voi tehdä, ellei lukitusta avata. Määrät, hinnat ja arvo tallentuvat pysyvästi.</p>
+    <label for="lockNote" style="font-weight:600">Huomautus (valinnainen)</label>
+    <textarea id="lockNote" maxlength="500" placeholder="esim. Tilinpäätösinventaario 2026"></textarea>
+    <label class="cb"><input type="checkbox" id="lockOk"><span>Olen tarkistanut luvut ja haluan lukita päivän ${esc(fDay(R.day))}.</span></label>
+    <div id="lockErr" class="err" style="display:none" role="alert"></div>
+    <div class="acts"><button type="button" id="lockCancel">Peruuta</button><button type="button" class="primary" id="lockGo" disabled>🔒 Lukitse</button></div>`);
+  const ok = document.getElementById('lockOk'), go = document.getElementById('lockGo');
+  ok.addEventListener('change', () => { go.disabled = !ok.checked; });
+  document.getElementById('lockCancel').addEventListener('click', closeModal);
+  let busy = false;
+  go.addEventListener('click', async () => {
+    if (busy || !ok.checked) return;
+    busy = true; go.disabled = true; go.textContent = 'Lukitaan…';
+    const errBox = document.getElementById('lockErr'); errBox.style.display = 'none';
+    try {
+      const note = document.getElementById('lockNote').value.trim();
+      const { data, error } = await db.rpc('stock_lock_inventory', { p_date: R.day, p_note: note || null });
+      if (error) throw error;
+      if (!data || !UUID_RE.test(String(data.lock_id))) throw new Error('Lukitusta ei tallennettu');
+      location.href = 'print_varastoarvo.html?lukitus=' + encodeURIComponent(data.lock_id);
+    } catch (e) {
+      errBox.textContent = e && e.code ? dbErrorMsg(e) : 'Lukitus epäonnistui. Yritä uudelleen.'; errBox.style.display = 'block';
+      busy = false; go.disabled = !ok.checked; go.textContent = '🔒 Lukitse';
+    }
+  });
+}
+
+function openUnlockDialog() {
+  const L = R.lock;
+  openModal(`<h2>Avaa lukitus ${esc(fDay(L.lock_date))}</h2>
+    <p>Avaaminen sallii taas kirjaukset päivälle ${esc(fDay(L.lock_date))} ja sitä aiemmille päiville (esim. unohtunut laatikko).</p>
+    <div class="warn">Kun korjaukset on tehty, <b>lukitse päivä uudelleen</b>. Tämä lukitus jää näkyviin merkinnällä "avattu" ja syy tallentuu.</div>
+    <label for="unlockReason" style="font-weight:600">Syy (pakollinen)</label>
+    <textarea id="unlockReason" maxlength="500" placeholder="esim. Kylmähallista löytyi laskematon lava ruuveja"></textarea>
+    <div id="unlockErr" class="err" style="display:none" role="alert"></div>
+    <div class="acts"><button type="button" id="unlockCancel">Peruuta</button><button type="button" class="danger" id="unlockGo" disabled>🔓 Avaa lukitus</button></div>`);
+  const ta = document.getElementById('unlockReason'), go = document.getElementById('unlockGo');
+  ta.addEventListener('input', () => { go.disabled = ta.value.trim().length < 3; });
+  document.getElementById('unlockCancel').addEventListener('click', closeModal);
+  let busy = false;
+  go.addEventListener('click', async () => {
+    if (busy || ta.value.trim().length < 3) return;
+    busy = true; go.disabled = true; go.textContent = 'Avataan…';
+    const errBox = document.getElementById('unlockErr'); errBox.style.display = 'none';
+    try {
+      const { error } = await db.rpc('stock_unlock_inventory', { p_lock_id: L.id, p_reason: ta.value.trim() });
+      if (error) throw error;
+      location.reload();
+    } catch (e) {
+      errBox.textContent = e && e.code ? dbErrorMsg(e) : 'Avaus epäonnistui. Yritä uudelleen.'; errBox.style.display = 'block';
+      busy = false; go.disabled = ta.value.trim().length < 3; go.textContent = '🔓 Avaa lukitus';
+    }
+  });
+}
+
+function renderLocks() {
+  const box = document.getElementById('locks');
+  if (!LOCKS.length) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  box.innerHTML = `<h3>Lukitut inventaariot</h3><table><thead><tr><th>Päivä</th><th>Tila</th><th class="r">Arvo alv 0</th><th>Lukittu</th><th></th></tr></thead><tbody>
+    ${LOCKS.map((l) => `<tr${R.lock && R.lock.id === l.id ? ' style="background:#f3ede4"' : ''}><td>${esc(fDay(l.lock_date))}</td><td class="st-${esc(l.status)}">${esc(STATUS_LABEL[l.status] || l.status)}</td>
+      <td class="r">${eur(num(l.total_value))}</td><td>${esc(fTs(l.created_at))}</td>
+      <td><a href="print_varastoarvo.html?lukitus=${encodeURIComponent(l.id)}">Avaa raportti</a></td></tr>`).join('')}
+    </tbody></table>`;
+}
+
+function headerHtml(content) {
+  const L = R.lock;
+  const meta = R.mode === 'lock'
+    ? `<tr><td>Inventaario</td><td>${esc(fDay(L.lock_date))}</td></tr><tr><td>Lukittu</td><td>${esc(fTs(L.created_at))}</td></tr><tr><td>Tila</td><td>${esc(STATUS_LABEL[L.status] || L.status)}</td></tr><tr><td>Hinnat</td><td>ostohinta alv 0 %</td></tr>`
+    : `<tr><td>Saldo</td><td>${esc(R.dayLabel)}</td></tr><tr><td>Hinnat</td><td>ostohinta alv 0 %</td></tr><tr><td>Arvostus</td><td>viimeisin ostohinta</td></tr>`;
+  let banner = '';
+  if (R.mode === 'lock') {
+    if (L.status === 'voimassa') banner = `<div class="lock-ok">🔒 <b>Lukittu inventaario.</b> Luvut eivät muutu, vaikka hinnastoa tai saldoja muutetaan myöhemmin.${L.note ? ' Huomautus: ' + esc(L.note) : ''}</div>`;
+    else banner = `<div class="lock-banner"><b>${L.status === 'korvattu' ? 'KORVATTU' : 'AVATTU'} ${esc(fTs(L.closed_at))}</b> — tämä lukitus ei ole enää voimassa.${L.close_reason ? ' Syy: ' + esc(L.close_reason) + '.' : ''}${L.note ? ' Huomautus: ' + esc(L.note) : ''}</div>`;
+  }
+  return `
     <div class="page-wrap">
       <table class="frame">
         <tbody><tr><td>
@@ -441,13 +514,10 @@ window.addEventListener('DOMContentLoaded', async () => {
               <img src="https://otuomo.github.io/hirsi-tarjous/orders/okkonenlogopuu.svg" alt="Logo">
               <div class="company-name">OKKOSEN<br>PUUTUOTE</div>
             </div>
-            <div class="doc-title">VARASTON ARVO</div>
-            <div class="doc-meta"><table>
-              <tr><td>Saldo</td><td>${esc(R.stamp)}</td></tr>
-              <tr><td>Hinnat</td><td>ostohinta alv 0 %</td></tr>
-              <tr><td>Arvostus</td><td>viimeisin ostohinta</td></tr>
-            </table></div>
+            <div class="doc-title">${R.mode === 'lock' ? 'LUKITTU INVENTAARIO' : 'VARASTON ARVO'}</div>
+            <div class="doc-meta"><table>${meta}</table></div>
           </div>
+          ${banner}
           ${content}
         </td></tr></tbody>
         <tfoot><tr><td>
@@ -460,12 +530,79 @@ window.addEventListener('DOMContentLoaded', async () => {
         </td></tr></tfoot>
       </table>
     </div>`;
+}
 
+window.addEventListener('DOMContentLoaded', async () => {
+  const root = document.getElementById('root');
+  try {
+    if (window._authReady) await window._authReady;
+    const params = new URLSearchParams(location.search);
+    const lockId = params.get('lukitus');
+    const qDay = params.get('pvm');
+    if (lockId && !UUID_RE.test(lockId)) { root.textContent = 'Virheellinen lukituksen tunniste osoitteessa.'; return; }
+    if (qDay && !validDay(qDay)) { root.textContent = 'Virheellinen päivä osoitteessa (muoto vvvv-kk-pp, ei tulevaisuudessa).'; return; }
+
+    const now = new Date();
+    R.mode = lockId ? 'lock' : 'day';
+    R.day = lockId ? '' : (qDay || todayLocal());
+    R.isToday = R.day === todayLocal();
+    R.dayLabel = R.isToday ? `${now.getDate()}.${now.getMonth() + 1}.${now.getFullYear()} klo ${pad(now.getHours())}.${pad(now.getMinutes())}` : fDay(R.day) + ' päivän lopussa';
+
+    const [rLocks, rCats] = await Promise.all([
+      db.from('stock_inventory_locks').select('id,lock_date,status,total_value,item_count,missing_count,note,created_at,closed_at,close_reason').order('lock_date', { ascending: false }).order('created_at', { ascending: false }).limit(200),
+      db.from('product_categories').select('name,sort_order').order('sort_order').order('name')
+    ]);
+    LOCKS = rLocks.error ? [] : (rLocks.data || []);
+    const catNames = rCats.error ? [] : (rCats.data || []).map((c) => c.name);
+
+    let rows;
+    if (R.mode === 'lock') {
+      const [rL, rLines] = await Promise.all([
+        db.from('stock_inventory_locks').select('*').eq('id', lockId).limit(1),
+        db.from('stock_inventory_lock_lines').select('*').eq('lock_id', lockId).order('line_no').range(0, 9999)
+      ]);
+      if (rL.error || rLines.error) { console.error(rL.error || rLines.error); root.textContent = 'Lukituksen lataus epäonnistui. Kirjaudu sisään ja yritä uudelleen.'; return; }
+      if (!rL.data || !rL.data[0]) { root.textContent = 'Lukitusta ei löytynyt.'; return; }
+      R.lock = rL.data[0];
+      rows = rLines.data || [];
+    } else {
+      const { data, error } = await db.rpc('stock_value_lines', { p_date: R.day });
+      if (error) { console.error(error); root.textContent = 'Tietojen lataus epäonnistui: ' + dbErrorMsg(error); return; }
+      rows = data || [];
+    }
+
+    R.rows = rows.map(mapRow);
+    R.groups = groupRows(R.rows, catNames);
+    R.missing = R.groups.flatMap((g) => g.rows.filter((r) => r.missing));
+    R.total = R.mode === 'lock' ? num(R.lock.total_value) : R.rows.reduce((s, r) => s + (r.value || 0), 0);
+    const VAL = 'Ostohinta alv 0 % (hinnaston ostohinta / kuutiohinta, varaston omilla nimikkeillä nimikkeen ostohinta)';
+    R.meta = R.mode === 'lock'
+      ? [['Lukittu inventaario', fDay(R.lock.lock_date) + ' päivän lopussa'], ['Lukittu', fTs(R.lock.created_at)], ['Tila', STATUS_LABEL[R.lock.status] || R.lock.status], ['Arvostus', R.lock.valuation || VAL]]
+          .concat(R.lock.note ? [['Huomautus', R.lock.note]] : [], R.lock.status !== 'voimassa' ? [['Suljettu', fTs(R.lock.closed_at) + (R.lock.close_reason ? ' — ' + R.lock.close_reason : '')]] : [])
+      : [['Saldo', R.dayLabel], ['Arvostus', VAL]].concat(R.isToday ? [] : [['Hinnat', 'Nykyiset ostohinnat (hintahistoriaa ei ole)']]);
+
+    const content = R.rows.length ? renderReport(R) : `<div class="empty">${R.mode === 'lock' ? 'Lukituksessa ei ole rivejä (varasto oli tyhjä).' : 'Varastossa ei ole saldoa' + (R.isToday ? '.' : ' päivän ' + esc(fDay(R.day)) + ' lopussa.')}</div>`;
+    root.className = '';
+    root.innerHTML = headerHtml(content);
+    renderLocks();
+
+    // Työkalupalkki
+    const dayCtl = document.getElementById('dayCtl'), dayInput = document.getElementById('dayInput');
+    if (R.mode === 'day') {
+      dayCtl.style.display = '';
+      dayInput.max = todayLocal(); dayInput.value = R.day;
+      dayInput.addEventListener('change', () => { if (validDay(dayInput.value)) location.href = 'print_varastoarvo.html' + (dayInput.value === todayLocal() ? '' : '?pvm=' + dayInput.value); });
+      const bL = document.getElementById('btnLock'); bL.style.display = ''; bL.textContent = '🔒 Lukitse ' + fDay(R.day) + '…';
+      bL.addEventListener('click', openLockDialog);
+    } else {
+      document.getElementById('lnkCurrent').style.display = '';
+      if (R.lock.status === 'voimassa') { const bU = document.getElementById('btnUnlock'); bU.style.display = ''; bU.addEventListener('click', openUnlockDialog); }
+    }
     if (R.rows.length) {
-      const fname = `varaston_arvo_${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      const fname = R.mode === 'lock' ? `inventaario_${R.lock.lock_date}_lukittu` + (R.lock.status === 'voimassa' ? '' : '_' + R.lock.status) : `varaston_arvo_${R.day}`;
       const bX = document.getElementById('btnXlsx'), bC = document.getElementById('btnCsv');
       bX.disabled = false; bC.disabled = false;
-      bX.addEventListener('click', () => { try { download(buildXlsx(R), fname + '.xlsx'); } catch (e) { console.error(e); alert('Excel-tiedoston luonti epäonnistui.'); } });
+      bX.addEventListener('click', () => { try { download(buildXlsx(R), fname + '.xlsx'); } catch (e) { console.error(e); bX.textContent = '⚠ Excel epäonnistui'; } });
       bC.addEventListener('click', () => download(new Blob([buildCsv(R)], { type: 'text/csv;charset=utf-8' }), fname + '.csv'));
     }
   } catch (e) {

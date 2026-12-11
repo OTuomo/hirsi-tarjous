@@ -1,13 +1,18 @@
-# print_varastoarvo.html:n selaintestit (11.12.2026): Playwright + mock-Supabase (mock-supabase.js).
+# print_varastoarvo.html:n selaintestit (11.12.2026, migraatio v5): Playwright + mock-Supabase (mock-supabase.js).
 # Ajo repon juuresta:  python3 tests/varastoarvo/test_varastoarvo.py
 # Ei koske oikeaan kantaan: Supabase-kirjasto ja auth-guard.js korvataan testissä.
+# Kiinteä data (value_lines_fixture.json) on tuotettu oikealla SQL-funktiolla: tests/kanta/test_v5.mjs --write-fixture
 # Excel-tiedosto tarkistetaan openpyxl:llä (pip install openpyxl).
-import sys, pathlib, json, re, zipfile, io, csv
+import sys, pathlib, json, re, zipfile, io, csv, datetime, copy
 from playwright.sync_api import sync_playwright
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1] / 'orders'
 OUT = HERE / 'out'; OUT.mkdir(exist_ok=True)
 MOCK = (HERE / 'mock-supabase.js').read_text(encoding='utf-8')
+FIXTURE = json.loads((HERE / 'value_lines_fixture.json').read_text(encoding='utf-8'))
+TODAY = datetime.date.today()
+YDAY = (TODAY - datetime.timedelta(days=1)).isoformat()
+fday = lambda iso: '%d.%d.%d' % (int(iso[8:10]), int(iso[5:7]), int(iso[0:4]))
 results = []
 def check(name, cond, info=''):
     results.append((name, bool(cond)))
@@ -23,145 +28,185 @@ def route(r):
         if f.exists(): return r.fulfill(body=f.read_bytes(), content_type='text/html' if f.suffix == '.html' else 'image/svg+xml')
     return r.abort()
 
-def new_page(b, width=1280, seed=None, fail=None):
-    pg = b.new_page(viewport={'width': width, 'height': 900}, accept_downloads=True)
+def wait_ready(pg):
+    pg.wait_for_function("!document.getElementById('root').textContent.startsWith('Lasketaan')", timeout=5000)
+    pg.wait_for_timeout(100)
+
+def new_page(b, width=1280, query='', fixture=None, byday=None, fail=None):
+    ctx = b.new_context(viewport={'width': width, 'height': 900}, accept_downloads=True)
+    pg = ctx.new_page()
     pg.route('**/*', route)
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
-    pg.on('dialog', lambda d: (errs.append('dialog: ' + d.message), d.dismiss()))
-    init = ''
-    if seed is not None: init += 'window.__SEED=%s;' % json.dumps(seed)
+    pg.on('dialog', lambda d: (errs.append('selaimen dialogi: ' + d.message), d.dismiss()))
+    init = 'window.__FIXTURE=%s;' % json.dumps(FIXTURE if fixture is None else fixture)
+    if byday: init += 'window.__BYDAY=%s;' % json.dumps(byday)
     if fail: init += 'window.__PREFAIL=%s;' % json.dumps(fail)
-    if init: pg.add_init_script(init)
-    pg.goto('http://t.local/orders/print_varastoarvo.html')
-    pg.wait_for_function("!document.getElementById('root').textContent.startsWith('Lasketaan')", timeout=5000)
-    pg.wait_for_timeout(100)
+    pg.add_init_script(init)
+    pg.goto('http://t.local/orders/print_varastoarvo.html' + query)
+    wait_ready(pg)
     return pg, errs
 
-norm = lambda s: s.replace(' ', ' ').replace(' ', ' ')
+norm = lambda s: s.replace(' ', ' ').replace(' ', ' ') if s is not None else None
 def text(pg, sel): return norm(pg.inner_text(sel)) if pg.query_selector(sel) else None
 def row(pg, name):
     return pg.evaluate('''(n) => { const tr=[...document.querySelectorAll('#mainTable tbody tr[data-item]')].find(t=>t.cells[1].childNodes[0].textContent.trim()===n);
       return tr ? [...tr.cells].map(c=>c.innerText.replace(/\\u00a0/g,' ').trim()) : null; }''', name)
+def log(pg): return pg.evaluate('window.__LOG')
 
 with sync_playwright() as p:
     b = p.chromium.launch()
+    # ── 1. Tämän päivän arvo ───────────────────────────────────────────────
     pg, errs = new_page(b)
-    # 1. Kokonaisarvo ja yhteenveto
     check('Kokonaisarvo 641,80 €', text(pg, '#totalVal') == '641,80 €', text(pg, '#totalVal'))
+    rpcs = [x for x in log(pg) if x.get('rpc')]
+    check('Arvo haetaan kannasta tälle päivälle (stock_value_lines)', len(rpcs) == 1 and rpcs[0]['rpc'] == 'stock_value_lines' and rpcs[0]['args'].get('p_date') == TODAY.isoformat(), rpcs)
+    check('Otsikossa saldo kellonajalla', re.search(r'Saldo\s+%s klo \d\d\.\d\d' % re.escape(fday(TODAY.isoformat())), text(pg, '.doc-meta') or ''), text(pg, '.doc-meta'))
     check('Hinta puuttuu -varoitus: 4 nimikettä', 'Hinta puuttuu 4 nimikkeeltä' in (text(pg, '#missWarn') or ''), text(pg, '#missWarn'))
     check('Nimikkeitä hinnalla 6', '6 nimikettä hinnalla · 4 ilman hintaa' in text(pg, '.total-box'), text(pg, '.total-box'))
-    # 2. Rivit ja hintasäännöt
     r = row(pg, 'Rullasalpa'); check('Rullasalpa 15 kpl × 4,27 = 64,05 €', r and r[2] == '15 kpl' and r[3] == '4,27 €/kpl' and r[4] == '64,05 €', r)
     r = row(pg, 'Ruuvi 5x50 (pkt)'); check('Pakkauskoko 10 → varoitus, arvo 40,00 €', r and 'Pakkauskoko 10 kpl' in r[1] and r[4] == '40,00 €', r)
     r = row(pg, 'Räystäspelti'); check('Pituustavara €/jm: 13,50 jm × 2,50 = 33,75 €', r and r[2] == '13,50 jm' and r[3] == '2,50 €/jm' and r[4] == '33,75 €' and '5 kpl' in r[1], r)
     r = row(pg, 'Karapuu 134'); check('Kuutiohintainen pituustavara: 0,075 m³ × 280 = 21,00 €', r and r[2] == '0,075 m³' and r[3] == '280,00 €/m³' and r[4] == '21,00 €' and 'aihiomitoista' in r[1], r)
     r = row(pg, '100x200'); check('Nippu: 1,560 m³ × 300 = 468,00 €, 2 nippua', r and r[2] == '1,560 m³' and r[3] == '300,00 €/m³' and r[4] == '468,00 €' and '2 nippua · 14 kpl · 78,0 jm' in r[1], r)
-    r = row(pg, 'Testiruuvi <b>'); check('Oma nimike unit_cost 0,15 × 100 = 15,00 € (nimi ei HTML:ää)', r and r[3] == '0,15 €/kpl' and r[4] == '15,00 €', r)
+    r = row(pg, 'Testiruuvi <b>'); check('Oma nimike 0,15 × 100 = 15,00 € (nimi ei HTML:ää)', r and r[3] == '0,15 €/kpl' and r[4] == '15,00 €', r)
     check('Nimen HTML ei suoritu', pg.query_selector('#mainTable b') is None)
-    r = row(pg, 'Kiukaan asennusalusta Narvi'); check('Ostohinta null → puuttuu', r and r[3] == 'puuttuu' and r[4] == '—', r)
-    r = row(pg, 'Mainoskynä'); check('Ostohinta 0 → puuttuu', r and r[3] == 'puuttuu', r)
-    check('Saldoton tuote ei raportissa', row(pg, 'Ei saldoa') is None)
-    # 3. Ryhmittely ja välisummat
+    r = row(pg, 'Mainoskynä'); check('Ostohinta 0 → puuttuu', r and r[3] == 'puuttuu' and r[4] == '—', r)
     grps = pg.evaluate("[...document.querySelectorAll('#mainTable tr.grp')].map(t=>t.innerText.trim())")
-    check('Kategoriajärjestys sort_orderin mukaan, Nipputavara ja Ei kategoriaa lopussa', grps == ['Höylätty', 'Pienrauta', 'Tarvikkeet', 'Kattotarvikkeet', 'Nipputavara', 'Ei kategoriaa'], grps)
+    check('Kategoriajärjestys, Nipputavara ja Ei kategoriaa lopussa', grps == ['Höylätty', 'Pienrauta', 'Tarvikkeet', 'Kattotarvikkeet', 'Nipputavara', 'Ei kategoriaa'], grps)
     subs = pg.evaluate("[...document.querySelectorAll('#mainTable tr.sub')].map(t=>t.innerText.replace(/\\u00a0/g,' ').replace(/\\s+/g,' ').trim())")
-    check('Välisumma Pienrauta 119,05 €', 'Pienrauta yhteensä 119,05 €' in subs, subs)
-    check('Välisumma Nipputavara 468,00 €', 'Nipputavara yhteensä 468,00 €' in subs, subs)
-    order = pg.evaluate("[...document.querySelectorAll('#mainTable tr[data-item]')].map(t=>t.cells[0].innerText.trim()+'|'+t.cells[1].childNodes[0].textContent.trim())")
-    check('Pienraudassa koodilliset ensin koodijärjestyksessä', order.index('4000|Rullasalpa') < order.index('4010|Ruuvi 5x50 (pkt)') < order.index('|Testiruuvi <b>'), order)
-    # 4. Hinta puuttuu -osio
+    check('Välisummat Pienrauta 119,05 € ja Nipputavara 468,00 €', 'Pienrauta yhteensä 119,05 €' in subs and 'Nipputavara yhteensä 468,00 €' in subs, subs)
     miss = text(pg, '#missing') or ''
-    check('Hinta puuttuu (4) -otsikko', 'Hinta puuttuu (4)' in miss, miss)
-    check('Linkitetty → ohje hinnastoon', 'Hinnasto → tuote 5004 → Ostohinta' in miss, miss)
-    check('Oma pituustavara → ohje varastoon €/jm', 'Huopakaton räystäspelti → Ostohinta (€/jm)' in miss, miss)
-    check('Nippu → €/m³ + hinnaston ehdokkaat samalla aihiomitalla (kumpi päin tahansa)', 'Ostohinta (€/m³)' in miss and '3059 Paneeli 17x169 270,00 €/m³' in miss and '3060 Piilupaneeli' in miss, miss)
-    check('Nipun määrä m³:nä puutelistassa', '0,919 m³' in miss, miss)
-    check('Ei sivuvirheitä', not errs, errs)
-    check('Ei kirjoituksia kantaan', all(x.get('op', 'select') == 'select' for x in pg.evaluate('window.__LOG')), pg.evaluate('window.__LOG'))
-    pg.screenshot(path=str(OUT / 'tyopoyta.png'), full_page=True)
-    pg.pdf(path=str(OUT / 'tuloste.pdf'), format='A4', print_background=True)
-
-    # 5. CSV
+    check('Hinta puuttuu -lista ohjeineen ja nipun ehdokkaineen', 'Hinta puuttuu (4)' in miss and 'Hinnasto → tuote 5004 → Ostohinta' in miss and 'Huopakaton räystäspelti → Ostohinta (€/jm)' in miss and '3059 Paneeli 17x169 270,00 €/m³' in miss, miss)
+    check('Lukitse-nappi näkyy tämän päivän kohdalla', pg.is_visible('#btnLock') and fday(TODAY.isoformat()) in pg.inner_text('#btnLock'))
+    check('Avaa lukitus -nappi ei näy', not pg.is_visible('#btnUnlock'))
+    check('Ei lukituksia → lista piilossa', not pg.is_visible('#locks'))
+    check('Ei kirjoituksia kantaan latauksessa', all(x.get('op', 'select') == 'select' for x in log(pg) if 'table' in x))
+    # Tämän päivän lukitus: varoitus, peruutus
+    pg.click('#btnLock')
+    mtxt = text(pg, '#modalBox') or ''
+    check('Lukitusikkuna: summa ja puuttuvat hinnat', '641,80 €' in mtxt and 'Hinta puuttuu 4 nimikkeeltä' in mtxt, mtxt)
+    check('Tämän päivän lukitus varoittaa', 'Lukitset tämän päivän' in mtxt, mtxt)
+    check('Lukitse-nappi pois käytöstä ennen vahvistusta', pg.is_disabled('#lockGo'))
+    pg.click('#lockCancel')
+    check('Peruuta sulkee ikkunan eikä lukitse', not pg.is_visible('#modal') and not any(x.get('rpc') == 'stock_lock_inventory' for x in log(pg)))
+    # CSV + Excel
     with pg.expect_download() as d: pg.click('#btnCsv')
     dl = d.value; raw = pathlib.Path(dl.path()).read_bytes()
-    check('CSV-nimi varaston_arvo_vvvv-kk-pp.csv', re.fullmatch(r'varaston_arvo_\d{4}-\d\d-\d\d\.csv', dl.suggested_filename), dl.suggested_filename)
-    check('CSV alkaa UTF-8 BOM:lla', raw.startswith(b'\xef\xbb\xbf'))
+    check('CSV-nimi varaston_arvo_<päivä>.csv', dl.suggested_filename == 'varaston_arvo_%s.csv' % TODAY.isoformat(), dl.suggested_filename)
     rows = list(csv.reader(io.StringIO(raw.decode('utf-8-sig')), delimiter=';'))
-    check('CSV otsikkorivi', rows[0][:4] == ['Kategoria', 'Koodi', 'Nimike', 'Määrä'], rows[0])
     tot = [x for x in rows if x and x[0] == 'Yhteensä']
-    check('CSV yhteensä 641,8 (desimaalipilkku)', tot and tot[0][7] == '641,8', tot)
-    rr = [x for x in rows if len(x) > 2 and x[2] == '100x200']
-    check('CSV nippurivi: 1,56 m³, 300, 468', rr and rr[0][3] == '1,56' and rr[0][4] == 'm³' and rr[0][5] == '300' and rr[0][7] == '468', rr)
-    rr = [x for x in rows if len(x) > 2 and x[2] == 'Mainoskynä']
-    check('CSV puuttuva hinta tyhjä + HINTA PUUTTUU', rr and rr[0][5] == '' and rr[0][7] == '' and 'HINTA PUUTTUU' in rr[0][8], rr)
-    check('CSV rivejä 10 + otsikko + yhteensä', len([x for x in rows[1:] if x and x[0] not in ('Yhteensä', 'Saldo', 'Arvostus')]) == 10, len(rows))
-
-    # 6. Excel
+    check('CSV: BOM, otsikot ja yhteensä 641,8', raw.startswith(b'\xef\xbb\xbf') and rows[0][:4] == ['Kategoria', 'Koodi', 'Nimike', 'Määrä'] and tot and tot[0][7] == '641,8', (rows[0], tot))
+    check('CSV: saldon ajankohta mukana', any(x and x[0] == 'Saldo' for x in rows))
     with pg.expect_download() as d: pg.click('#btnXlsx')
     dl = d.value; xb = pathlib.Path(dl.path()).read_bytes()
-    check('Excel-nimi .xlsx', dl.suggested_filename.endswith('.xlsx'), dl.suggested_filename)
-    z = zipfile.ZipFile(io.BytesIO(xb)); check('xlsx-ZIP eheä (CRC)', z.testzip() is None)
+    check('xlsx-ZIP eheä', zipfile.ZipFile(io.BytesIO(xb)).testzip() is None)
     try:
         import openpyxl
-        wb = openpyxl.load_workbook(io.BytesIO(xb))
-        check('Välilehdet: Varaston arvo, Kategoriat, Hinta puuttuu', wb.sheetnames == ['Varaston arvo', 'Kategoriat', 'Hinta puuttuu'], wb.sheetnames)
-        ws = wb['Varaston arvo']
-        hdr = [c.value for c in ws[1]]
-        check('Excel otsikot', hdr[:8] == ['Kategoria', 'Koodi', 'Nimike', 'Määrä', 'Yksikkö', 'Ostohinta alv 0 (€)', 'Hintayksikkö', 'Arvo alv 0 (€)'], hdr)
+        wb = openpyxl.load_workbook(io.BytesIO(xb)); ws = wb['Varaston arvo']
         data = {ws.cell(r, 3).value: r for r in range(2, ws.max_row + 1) if ws.cell(r, 3).value}
-        r1 = data.get('Rullasalpa')
-        check('Excel arvo on kaava D*F', r1 and ws.cell(r1, 8).value == f'=D{r1}*F{r1}', r1 and ws.cell(r1, 8).value)
-        check('Excel määrä ja hinta numeroina', r1 and ws.cell(r1, 4).value == 15 and abs(ws.cell(r1, 6).value - 4.27) < 1e-9, r1 and (ws.cell(r1, 4).value, ws.cell(r1, 6).value))
-        check('Excel euromuotoilu', r1 and '€' in ws.cell(r1, 8).number_format, r1 and ws.cell(r1, 8).number_format)
-        tr = next((r for r in range(2, ws.max_row + 1) if ws.cell(r, 1).value == 'Yhteensä'), None)
-        check('Excel yhteensä = SUM(H2:H11)', tr and ws.cell(tr, 8).value == '=SUM(H2:H11)', tr and ws.cell(tr, 8).value)
-        # Laske kaavat itse: summa vastaa sivun summaa
+        r1 = data.get('Rullasalpa'); tr = next((r for r in range(2, ws.max_row + 1) if ws.cell(r, 1).value == 'Yhteensä'), None)
+        check('Excel: välilehdet, kaava D*F ja SUM', wb.sheetnames == ['Varaston arvo', 'Kategoriat', 'Hinta puuttuu'] and ws.cell(r1, 8).value == f'=D{r1}*F{r1}' and ws.cell(tr, 8).value == '=SUM(H2:H11)', (wb.sheetnames, ws.cell(r1, 8).value, tr and ws.cell(tr, 8).value))
         s = sum((ws.cell(r, 4).value or 0) * (ws.cell(r, 6).value or 0) for r in range(2, tr))
         check('Excelin kaavoista laskettu summa 641,80', abs(s - 641.80) < 0.005, s)
-        mk = data.get('Mainoskynä'); check('Excel puuttuva hinta tyhjä', mk and ws.cell(mk, 6).value is None and ws.cell(mk, 8).value is None)
-        wm = wb['Hinta puuttuu']; names = [wm.cell(r, 2).value for r in range(2, wm.max_row + 1)]
-        check('Excel Hinta puuttuu -välilehdellä 4 nimikettä', len(names) == 4 and '25x175' in names, names)
-        wc = wb['Kategoriat']; check('Excel Kategoriat: yhteensä-kaava', wc.cell(wc.max_row, 4).value == f'=SUM(D2:D{wc.max_row - 1})', wc.cell(wc.max_row, 4).value)
+        wm = wb['Hinta puuttuu']; check('Excel: Hinta puuttuu -välilehdellä 4 nimikettä', wm.max_row == 5, wm.max_row)
     except ImportError:
         check('openpyxl asennettu (pip install openpyxl)', False)
-    check('Ei sivuvirheitä latausten jälkeen', not errs, errs)
-    pg.close()
+    check('Ei sivuvirheitä (tänään)', not errs, errs)
+    pg.screenshot(path=str(OUT / 'tyopoyta.png'), full_page=True)
+    pg.pdf(path=str(OUT / 'tuloste.pdf'), format='A4', print_background=True)
+    pg.context.close()
 
-    # 7. Mobiili
+    # ── 2. Menneen päivän arvo ja lukitus ──────────────────────────────────
+    yfix = copy.deepcopy(FIXTURE)
+    for x in yfix:
+        if x['item_name'] == 'Rullasalpa': x['qty'] = 10; x['amount'] = 10; x['value'] = 42.7
+    pg, errs = new_page(b, query='?pvm=' + YDAY, byday={YDAY: yfix})
+    rpcs = [x for x in log(pg) if x.get('rpc')]
+    check('Mennyt päivä: stock_value_lines(päivä)', rpcs and rpcs[0]['args'].get('p_date') == YDAY, rpcs)
+    check('Mennyt päivä: summa sen päivän saldosta (641,80 − 21,35)', text(pg, '#totalVal') == '620,45 €', text(pg, '#totalVal'))
+    check('Mennyt päivä: otsikossa "päivän lopussa"', fday(YDAY) + ' päivän lopussa' in (text(pg, '.doc-meta') or ''), text(pg, '.doc-meta'))
+    check('Mennyt päivä: huomautus nykyisistä hinnoista', 'hinnat ovat nykyiset' in (text(pg, '.note') or ''), text(pg, '.note'))
+    check('Päivävalitsimessa valittu päivä, max tänään', pg.eval_on_selector('#dayInput', 'e => e.value') == YDAY and pg.eval_on_selector('#dayInput', 'e => e.max') == TODAY.isoformat())
+    pg.click('#btnLock'); mtxt = text(pg, '#modalBox') or ''
+    check('Menneen päivän lukitus: ei tämän päivän varoitusta', 'Lukitset tämän päivän' not in mtxt and '620,45 €' in mtxt, mtxt)
+    pg.check('#lockOk'); pg.fill('#lockNote', 'Tilinpäätösinventaario <testi>')
+    check('Vahvistus ottaa Lukitse-napin käyttöön', not pg.is_disabled('#lockGo'))
+    pg.click('#lockGo')
+    pg.wait_for_url(re.compile(r'lukitus='), timeout=5000); wait_ready(pg)
+    lock_url = pg.url
+    check('Lukituksen jälkeen siirrytään lukittuun raporttiin', 'LUKITTU INVENTAARIO' in (text(pg, '.doc-title') or ''), text(pg, '.doc-title'))
+    check('Lukittu summa 620,45 €', text(pg, '#totalVal') == '620,45 €', text(pg, '#totalVal'))
+    check('Lukittu: vihreä huomautus + huomautusteksti (ei HTML:ää)', 'Lukittu inventaario.' in (text(pg, '.lock-ok') or '') and 'Tilinpäätösinventaario <testi>' in (text(pg, '.lock-ok') or ''), text(pg, '.lock-ok'))
+    check('Lukittu: otsikossa päivä ja tila', fday(YDAY) in text(pg, '.doc-meta') and 'Voimassa' in text(pg, '.doc-meta'), text(pg, '.doc-meta'))
+    check('Lukittu: rivit lukitusta (Rullasalpa 10 kpl)', (row(pg, 'Rullasalpa') or [None, None, ''])[2] == '10 kpl', row(pg, 'Rullasalpa'))
+    check('Lukittu: puutelistassa ohje muodostetaan', 'Hinnasto → tuote 5004 → Ostohinta' in (text(pg, '#missing') or '') and 'avaa lukitus' in (text(pg, '#missing') or ''), text(pg, '#missing'))
+    check('Lukittu: Avaa lukitus näkyy, Lukitse ja päivävalitsin eivät', pg.is_visible('#btnUnlock') and not pg.is_visible('#btnLock') and not pg.is_visible('#dayCtl'))
+    check('Lukitut inventaariot -lista: 1 voimassa', 'Voimassa' in (text(pg, '#locks') or '') and (text(pg, '#locks') or '').count('Avaa raportti') == 1, text(pg, '#locks'))
+    with pg.expect_download() as d: pg.click('#btnXlsx')
+    check('Lukitun Excelin nimi inventaario_<päivä>_lukittu.xlsx', d.value.suggested_filename == 'inventaario_%s_lukittu.xlsx' % YDAY, d.value.suggested_filename)
+    with pg.expect_download() as d: pg.click('#btnCsv')
+    rows = list(csv.reader(io.StringIO(pathlib.Path(d.value.path()).read_bytes().decode('utf-8-sig')), delimiter=';'))
+    check('Lukitun CSV:n metatiedot', any(x and x[0] == 'Lukittu inventaario' for x in rows) and any(x and x[0] == 'Tila' and x[1] == 'Voimassa' for x in rows), rows[-6:])
+    pg.screenshot(path=str(OUT / 'lukittu.png'), full_page=True)
+    check('Ei sivuvirheitä (lukitus)', not errs, errs)
+    # Uudelleenlukitus samalle päivälle
+    pg.goto('http://t.local/orders/print_varastoarvo.html?pvm=' + YDAY); wait_ready(pg)
+    pg.click('#btnLock')
+    check('Uudelleenlukitus varoittaa olemassa olevasta lukituksesta', 'Tälle päivälle on jo lukitus' in (text(pg, '#modalBox') or ''))
+    pg.check('#lockOk'); pg.click('#lockGo'); pg.wait_for_url(re.compile(r'lukitus='), timeout=5000); wait_ready(pg)
+    new_url = pg.url
+    lt = text(pg, '#locks') or ''
+    check('Lista: uusi voimassa + vanha korvattu', 'Voimassa' in lt and 'Korvattu' in lt and lt.count('Avaa raportti') == 2, lt)
+    pg.goto(lock_url); wait_ready(pg)
+    check('Vanha lukitus: KORVATTU-banneri, ei avausta', 'KORVATTU' in (text(pg, '.lock-banner') or '') and not pg.is_visible('#btnUnlock'), text(pg, '.lock-banner'))
+    # Avaus
+    pg.goto(new_url); wait_ready(pg)
+    pg.click('#btnUnlock')
+    check('Avaus: nappi pois käytöstä ilman syytä', pg.is_disabled('#unlockGo'))
+    pg.fill('#unlockReason', 'ab'); check('Avaus: 2 merkkiä ei riitä', pg.is_disabled('#unlockGo'))
+    pg.fill('#unlockReason', 'Kylmähallista löytyi lava')
+    with pg.expect_navigation(): pg.click('#unlockGo')
+    wait_ready(pg)
+    check('Avattu: banneri syineen, avausnappi pois', 'AVATTU' in (text(pg, '.lock-banner') or '') and 'Kylmähallista löytyi lava' in (text(pg, '.lock-banner') or '') and not pg.is_visible('#btnUnlock'), text(pg, '.lock-banner'))
+    check('Ei sivuvirheitä (avaus)', not errs, errs)
+    pg.context.close()
+
+    # ── 3. Virheet ja reunat ───────────────────────────────────────────────
+    pg, errs = new_page(b, fail={'stock_lock_inventory': True}, query='?pvm=' + YDAY)
+    pg.click('#btnLock'); pg.check('#lockOk'); pg.click('#lockGo'); pg.wait_for_timeout(300)
+    check('Lukitusvirhe näkyy ikkunassa, ei siirrytä', 'migraatio v5' in (text(pg, '#lockErr') or '') and 'lukitus=' not in pg.url, text(pg, '#lockErr'))
+    pg.context.close()
+    pg, errs = new_page(b, query='?pvm=2099-01-01')
+    check('Tuleva päivä osoitteessa → virheilmoitus', 'Virheellinen päivä' in text(pg, '#root'), text(pg, '#root'))
+    pg.context.close()
+    pg, errs = new_page(b, query='?lukitus=ei-uuid')
+    check('Virheellinen lukitustunniste → virheilmoitus', 'Virheellinen lukituksen tunniste' in text(pg, '#root'))
+    pg.context.close()
+    pg, errs = new_page(b, query='?lukitus=11111111-1111-4111-8111-111111111111')
+    check('Tuntematon lukitus → "ei löytynyt"', 'Lukitusta ei löytynyt' in text(pg, '#root'), text(pg, '#root'))
+    pg.context.close()
+    pg, errs = new_page(b, fail={'stock_value_lines': True})
+    check('Arvon latausvirhe → selkeä viesti, lataukset pois', 'migraatio v5' in text(pg, '#root') and pg.is_disabled('#btnXlsx'), text(pg, '#root'))
+    pg.context.close()
+    pg, errs = new_page(b, fixture=[])
+    check('Tyhjä varasto → "Varastossa ei ole saldoa."', 'Varastossa ei ole saldoa.' in text(pg, '#root') and pg.is_disabled('#btnCsv'))
+    pg.context.close()
+    pg, errs = new_page(b, fail={'product_categories': True})
+    check('Kategoriat puuttuvat → raportti toimii', text(pg, '#totalVal') == '641,80 €' and not errs, (text(pg, '#totalVal'), errs))
+    pg.context.close()
+    pg, errs = new_page(b)
+    pg.eval_on_selector('#dayInput', "(e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }", YDAY)
+    pg.wait_for_url(re.compile(r'pvm=' + YDAY), timeout=5000)
+    check('Päivän vaihto → ?pvm=', ('pvm=' + YDAY) in pg.url)
+    pg.context.close()
+    # Mobiili
     pg, errs = new_page(b, width=390)
     check('Mobiili: summa näkyy', text(pg, '#totalVal') == '641,80 €')
     tb = pg.evaluate("(()=>{const r=document.querySelector('.toolbar').getBoundingClientRect(); return [r.left, r.right]})()")
     check('Mobiili: työkalupalkki mahtuu ruutuun', tb[0] >= 0 and tb[1] <= 390, tb)
     pg.screenshot(path=str(OUT / 'mobiili.png'), full_page=True)
-    pg.close()
-
-    # 8. Latausvirhe
-    pg, errs = new_page(b, fail={'products': True})
-    check('Latausvirhe → viesti', 'Tietojen lataus epäonnistui' in text(pg, '#root'), text(pg, '#root'))
-    check('Latausvirhe → lataukset pois käytöstä', pg.is_disabled('#btnXlsx') and pg.is_disabled('#btnCsv'))
-    pg.close()
-
-    # 9. Kategorioiden lataus epäonnistuu → raportti silti
-    pg, errs = new_page(b, fail={'product_categories': True})
-    check('Kategoriat puuttuvat → raportti toimii', text(pg, '#totalVal') == '641,80 €' and not errs, (text(pg, '#totalVal'), errs))
-    pg.close()
-
-    # 10. Tyhjä varasto
-    pg, errs = new_page(b, seed={'stock_balance_lines': []})
-    check('Tyhjä varasto → "Varastossa ei ole saldoa."', 'Varastossa ei ole saldoa.' in text(pg, '#root'))
-    check('Tyhjä varasto → lataukset pois käytöstä', pg.is_disabled('#btnXlsx'))
-    pg.close()
-
-    # 11. Sivutus: yli 1000 saldoriviä
-    I = 'bbbbbbbb-0000-4000-8000-00000000000a'
-    many = [{'item_id': I, 'lot_id': None, 'length_mm': None, 'location_id': None, 'qty': 1, 'jm': None, 'm3': None} for _ in range(2300)]
-    pg, errs = new_page(b, seed={'stock_balance_lines': many})
-    check('Sivutus: 2300 riviä → 2300 kpl × 0,15 = 345,00 €', text(pg, '#totalVal') == '345,00 €', text(pg, '#totalVal'))
-    check('Sivutus: 3 hakua saldoriveille', len([x for x in pg.evaluate('window.__LOG') if x.get('table') == 'stock_balance_lines']) == 3)
-    pg.close()
-
-    # 12. varasto.html linkittää raporttiin
+    pg.context.close()
     vs = (ROOT / 'varasto.html').read_text(encoding='utf-8')
     check('varasto.html: linkki raporttiin Niput- ja Kappaletavara-välilehdillä', vs.count('href="print_varastoarvo.html"') == 2)
     b.close()

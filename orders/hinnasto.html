@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-10 18:50 -->
+<!-- Claude-versio: 2026-12-11 19:30 — tapahtumapäivä varastokirjauksiin (migraatio v5) -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -382,6 +382,8 @@
   .stock-panel { border: 1px solid var(--accent-dim); background: var(--accent-glow); border-radius: 4px; padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .stock-panel .full { grid-column: 1 / -1; }
   .stock-panel .acts { display: flex; gap: 8px; justify-content: flex-end; }
+  .stock-panel input[type=date] { color-scheme: dark; }
+  .stock-daywarn { color: #fbbf24; font-size: 12px; margin-top: 4px; }
   .stock-preview { font-family: 'IBM Plex Mono', monospace; font-size: 13px; }
   .stock-err { color: var(--danger); font-size: 12px; font-family: 'IBM Plex Mono', monospace; }
   .stock-link { color: var(--accent); font-family: 'IBM Plex Mono', monospace; font-size: 12px; text-decoration: none; }
@@ -937,7 +939,18 @@ let stockBusy  = false;      // tuplaklikkauksen esto
 const fint = new Intl.NumberFormat('fi-FI', { maximumFractionDigits: 0 });
 const fjm  = new Intl.NumberFormat('fi-FI', { maximumFractionDigits: 1 });
 const nnum = (x) => (x === null || x === undefined ? 0 : Number(x));
-const invRef = () => { const d = new Date(); return 'Inventaario ' + (d.getMonth() + 1) + '/' + d.getFullYear(); }; // sama kuin varasto.html
+// Kirjauksen tapahtumapäivä (migraatio v5): oletus tänään, ei tulevaisuuteen — sama kuin varasto.html
+function todayLocal() { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+const validDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && v <= todayLocal() && v >= '2020-01-01';
+const fDay = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ''); return m ? `${+m[3]}.${+m[2]}.${m[1]}` : ''; };
+const invRef = (day) => { const v = validDay(day) ? day : todayLocal(); return 'Inventaario ' + (+v.slice(5, 7)) + '/' + v.slice(0, 4); }; // sama kuin varasto.html
+function makeDayInput(onchange) {
+  const inp = h('input', { type: 'date', id: 'stDay', value: todayLocal(), max: todayLocal(), min: '2020-01-01' });
+  const warn = h('div', { class: 'stock-daywarn', role: 'status', style: 'display:none' });
+  const upd = () => { const v = inp.value, past = validDay(v) && v !== todayLocal(); warn.style.display = past || !validDay(v) ? 'block' : 'none'; warn.textContent = past ? '⚠ Kirjataan päivälle ' + fDay(v) + ' (ei tänään)' : '⚠ Valitse päivä (ei tulevaisuudessa)'; if (onchange) onchange(); };
+  inp.addEventListener('input', upd); inp.addEventListener('change', upd);
+  return { input: inp, el: h('div', { class: 'form-group' }, h('label', { for: 'stDay' }, 'Päivä'), inp, warn), get value() { return validDay(inp.value) ? inp.value : null; }, get isToday() { return inp.value === todayLocal(); } };
+}
 const LOC_KEY = 'varasto_last_loc'; // sama avain kuin varasto.html → sama oletuspaikka molemmilla sivuilla
 
 async function loadStock() {
@@ -1020,6 +1033,7 @@ function dbErrorMsg(error) {
   if (code === '23505' && /stock_items_product_uq/.test(msg)) return 'Tällä tuotteella on jo varastonimike. Lataa sivu uudelleen.';
   if (code === '23505' && /stock_items_name_uq/.test(msg)) return 'Varastossa on jo samanniminen nimike. Nimeä tuote tai varaston nimike eri nimellä.';
   if (code === '23514' && /poistettu käytöstä/.test(msg)) return msg + '.';
+  if (code === '23514' && /lukittu|Saldo ei riitä päivänä/.test(msg)) return msg;
   if (code === '23514' && /Saldo ei riitä|qty_nonneg/.test(msg)) return 'Saldo ei riitä: otettava määrä on suurempi kuin mitä tässä paikassa on.';
   if (code === '22023' || code === 'P0001') return msg;
   if (code === '42501' || code === 'PGRST301' || /permission denied|row-level security|JWT/i.test(msg)) return 'Ei oikeutta tähän toimintoon. Kirjaudu ulos ja sisään ja yritä uudelleen.';
@@ -1177,10 +1191,11 @@ function stockEditPanel(p, s, l) {
   const err = h('div', { class: 'stock-err full', role: 'alert', style: 'display:none' });
   const btn = h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'stSave' }, 'Kirjaa');
   const qLabel = h('label', null, 'Uusi saldo');
+  const day = makeDayInput(() => upd());
   function upd() {
     const k = sReason.value, r = STOCK_REASONS[k];
     qLabel.textContent = k === 'count' ? 'Uusi saldo (laskettu)' : 'Määrä';
-    iRef.placeholder = k === 'count' ? invRef() : k === 'myynti' ? 'esim. tarjousnumero' : 'valinnainen';
+    iRef.placeholder = k === 'count' ? invRef(day.value) : k === 'myynti' ? 'esim. tarjousnumero' : 'valinnainen';
     const q = parseCount(iQty.value, k === 'count' ? 0 : 1);
     if (q === null) { prev.textContent = 'Nyt ' + fint.format(cur) + ' ' + s.unit; prev.style.color = ''; return; }
     const after = k === 'count' ? q : cur + r.sign * q;
@@ -1194,9 +1209,10 @@ function stockEditPanel(p, s, l) {
     const q = parseCount(iQty.value, k === 'count' ? 0 : 1);
     const fail = (m) => { err.textContent = m; err.style.display = 'block'; };
     if (q === null) return fail(k === 'count' ? 'Anna laskettu määrä kokonaislukuna (0 tai enemmän).' : 'Anna määrä kokonaislukuna (1 tai enemmän).');
+    if (!day.value) return fail('Valitse päivä (ei tulevaisuudessa).');
     if (r.sign < 0 && q > cur) return fail('Saldo ei riitä: paikassa ' + locName(l) + ' on ' + fint.format(cur) + ' ' + s.unit + '.');
-    if (k === 'count' && q === cur) return fail('Laskettu määrä on sama kuin nykyinen saldo — ei kirjattavaa.');
-    await stockCommit({ p, s, locId, reason: k, q, ref: iRef.value.trim(), btn, fail });
+    if (k === 'count' && q === cur && day.isToday) return fail('Laskettu määrä on sama kuin nykyinen saldo — ei kirjattavaa.');
+    await stockCommit({ p, s, locId, reason: k, q, ref: iRef.value.trim(), btn, fail, day: day.value });
   }
   sReason.addEventListener('change', upd); iQty.addEventListener('input', upd);
   iQty.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
@@ -1206,7 +1222,7 @@ function stockEditPanel(p, s, l) {
   return h('div', { class: 'stock-panel', id: 'stPanel' },
     h('div', { class: 'stock-note full' }, 'Paikka: ', h('b', { style: 'color:var(--text)' }, locName(l))),
     fgroup('Tapahtuma', sReason), h('div', { class: 'form-group' }, qLabel, iQty),
-    h('div', { class: 'form-group full' }, h('label', null, 'Viite (valinnainen)'), iRef),
+    day.el, h('div', { class: 'form-group' }, h('label', null, 'Viite (valinnainen)'), iRef),
     prev, err,
     h('div', { class: 'acts full' }, h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { stockPanel = null; renderStockSection(); } }, 'Peruuta'), btn));
 }
@@ -1222,10 +1238,11 @@ function stockAddPanel(p, s) {
   const iRef = h('input', { type: 'text', id: 'stRef', maxlength: '100', autocomplete: 'off' });
   const qLabel = h('label', null, 'Määrä');
   const picker = makeLocPicker({ value: rememberedLoc(), onchange: () => { upd(); iQty.focus(); } });
+  const day = makeDayInput(() => upd());
   function upd() {
     const k = sReason.value, cur = curAt(picker.value);
     qLabel.textContent = k === 'count' ? 'Uusi saldo (laskettu)' : 'Määrä';
-    iRef.placeholder = k === 'count' ? invRef() : 'esim. lähetteen numero';
+    iRef.placeholder = k === 'count' ? invRef(day.value) : 'esim. lähetteen numero';
     const q = parseCount(iQty.value, k === 'count' ? 0 : 1);
     const where = (picker.value ? (stockLocs.find(x => x.id === picker.value) || {}).name || '' : 'Ei paikkaa') + ': ';
     if (q === null) { prev.textContent = where + 'nyt ' + fint.format(cur) + ' ' + s.unit; return; }
@@ -1240,8 +1257,9 @@ function stockAddPanel(p, s) {
     const locId = picker.value;
     if (locId && !UUID_RE.test(locId)) return fail('Valitse paikka.');
     if (q === null) return fail(k === 'count' ? 'Anna laskettu määrä kokonaislukuna (0 tai enemmän).' : 'Anna määrä kokonaislukuna (1 tai enemmän).');
-    if (k === 'count' && q === curAt(locId)) return fail('Laskettu määrä on sama kuin nykyinen saldo — ei kirjattavaa.');
-    await stockCommit({ p, s, locId, reason: k, q, ref: iRef.value.trim(), btn, fail, remember: true });
+    if (!day.value) return fail('Valitse päivä (ei tulevaisuudessa).');
+    if (k === 'count' && q === curAt(locId) && day.isToday) return fail('Laskettu määrä on sama kuin nykyinen saldo — ei kirjattavaa.');
+    await stockCommit({ p, s, locId, reason: k, q, ref: iRef.value.trim(), btn, fail, remember: true, day: day.value });
   }
   sReason.addEventListener('change', upd); iQty.addEventListener('input', upd);
   iQty.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
@@ -1251,14 +1269,15 @@ function stockAddPanel(p, s) {
   return h('div', { class: 'stock-panel', id: 'stPanel' },
     h('div', { class: 'form-group full' }, h('label', { for: 'stLocSel' }, 'Paikka'), picker.el),
     fgroup('Tapahtuma', sReason), h('div', { class: 'form-group' }, qLabel, iQty),
-    h('div', { class: 'form-group full' }, h('label', null, 'Viite (valinnainen)'), iRef),
+    day.el, h('div', { class: 'form-group' }, h('label', null, 'Viite (valinnainen)'), iRef),
     prev, err,
     h('div', { class: 'acts full' }, h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { stockPanel = null; renderStockSection(); } }, 'Peruuta'), btn));
 }
 
 // Kirjaus kantaan. Varastonimike luodaan tarvittaessa (stock_item_for_product), sitten
 // laskettu määrä → stock_count, muut → stock_movements-rivi.
-async function stockCommit({ p, s, locId, reason, q, ref, btn, fail, remember }) {
+async function stockCommit({ p, s, locId, reason, q, ref, btn, fail, remember, day }) {
+  const dayV = validDay(day) ? day : todayLocal();
   if (stockBusy) return;
   stockBusy = true; btn.disabled = true;
   let created = false;
@@ -1273,19 +1292,20 @@ async function stockCommit({ p, s, locId, reason, q, ref, btn, fail, remember })
     const where = locId ? ((stockLocs.find(x => x.id === locId) || {}).name || 'paikka') : 'Ei paikkaa';
     let msg;
     if (reason === 'count') {
-      const { data, error } = await db.rpc('stock_count', { p_item_id: itemId, p_location_id: locId || null, p_counted_qty: q, p_ref: ref || invRef() });
+      const { data, error } = await db.rpc('stock_count', { p_item_id: itemId, p_location_id: locId || null, p_counted_qty: q, p_ref: ref || invRef(dayV), p_happened_on: dayV });
       if (error) return fail(dbErrorMsg(error));
       if (!data) return fail('Laskentaa ei tallennettu (oikeusongelma?). Tarkista saldo ja yritä uudelleen.');
       const before = nnum(data.before), diff = nnum(data.diff);
       msg = where + ': ' + fint.format(before) + ' → ' + fint.format(q) + (diff ? ' (' + (diff > 0 ? '+' : '−') + fint.format(Math.abs(diff)) + ')' : '');
     } else {
       const r = STOCK_REASONS[reason];
-      const row = { item_id: itemId, location_id: locId || null, length_mm: null, qty: r.sign * q, reason, ref: ref || null };
+      const row = { item_id: itemId, location_id: locId || null, length_mm: null, qty: r.sign * q, reason, ref: ref || null, happened_on: dayV };
       const { data, error } = await db.from('stock_movements').insert([row]).select();
       if (error) return fail(dbErrorMsg(error));
       if (!data || !data[0]) return fail('Kirjausta ei tallennettu (oikeusongelma?). Tarkista saldo ja yritä uudelleen.');
       msg = r.label.replace(/ [+−]$/, '') + ' ' + (r.sign > 0 ? '+' : '−') + fint.format(q) + ' ' + s.unit + ' · ' + where;
     }
+    if (dayV !== todayLocal()) msg += ' · ' + fDay(dayV);
     if (remember) rememberLoc(locId);
     stockPanel = null;
     created = false; // refreshStock alla hoitaa

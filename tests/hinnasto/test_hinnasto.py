@@ -180,6 +180,31 @@ with sync_playwright() as p:
     check('Latausvirhe: Varasto-sarake —', row_stock(pg2, '4000')['t'] == '—')
     pg2.click('#cancelBtn'); pg2.click('#tab-low'); check('Latausvirhe: Vähänä-viesti', 'ei saatu ladattua' in pg2.inner_text('#lowStockContent'))
 
+    # 10b. Tapahtumapäivä (migraatio v5, 11.12.2026)
+    import datetime
+    TD = datetime.date.today(); YD = (TD - datetime.timedelta(days=1)).isoformat()
+    pg5, errs5 = new_page(b)
+    open_edit(pg5, 'rulla'); pg5.locator('#stockSection .stock-row', has_text='Hylly 1').get_by_role('button', name='Muuta').click()
+    check('Päivä-kenttä, oletus tänään, max tänään', pg5.eval_on_selector('#stDay', 'e => [e.value, e.max]') == [TD.isoformat(), TD.isoformat()])
+    check('Tänään → ei päivävaroitusta', not pg5.is_visible('.stock-daywarn'))
+    pg5.eval_on_selector('#stDay', "(e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }", YD)
+    check('Mennyt päivä → varoitus näkyy', pg5.is_visible('.stock-daywarn') and 'Kirjataan päivälle' in pg5.inner_text('.stock-daywarn'), pg5.inner_text('.stock-daywarn'))
+    check('Viitteen ehdotus menneen päivän kuukaudesta', pg5.get_attribute('#stRef', 'placeholder') == 'Inventaario %d/%d' % (int(YD[5:7]), int(YD[0:4])), pg5.get_attribute('#stRef', 'placeholder'))
+    pg5.fill('#stQty', '12'); n0 = len(log(pg5)); pg5.click('#stSave'); pg5.wait_for_timeout(300)
+    c = [x for x in log(pg5)[n0:] if x.get('rpc') == 'stock_count']
+    check('Menneelle päivälle sama määrä kuin nyt sallitaan (vertailu on sen päivän saldoon)', c and c[0]['args'].get('p_happened_on') == YD, log(pg5)[n0:])
+    pg5.locator('#stockSection .stock-row', has_text='Ei paikkaa').get_by_role('button', name='Muuta').click()
+    pg5.eval_on_selector('#stDay', "(e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }", YD)
+    pg5.select_option('#stReason', 'myynti'); pg5.fill('#stQty', '1'); n0 = len(log(pg5)); pg5.click('#stSave'); pg5.wait_for_timeout(300)
+    ins = [x for x in log(pg5)[n0:] if x.get('table') == 'stock_movements' and x.get('op') == 'insert']
+    check('Myynti menneelle päivälle: happened_on kirjaukseen', ins and ins[0]['payload'][0].get('happened_on') == YD, ins)
+    check('Toast kertoo päivän', '%d.%d.%d' % (int(YD[8:10]), int(YD[5:7]), int(YD[0:4])) in toast(pg5), toast(pg5))
+    pg5.locator('#stockSection .stock-row', has_text='Hylly 1').get_by_role('button', name='Muuta').click()
+    pg5.select_option('#stReason', 'myynti'); pg5.fill('#stQty', '1'); n0 = len(log(pg5)); pg5.click('#stSave'); pg5.wait_for_timeout(300)
+    ins = [x for x in log(pg5)[n0:] if x.get('table') == 'stock_movements' and x.get('op') == 'insert']
+    check('Oletuksena kirjaus tälle päivälle', ins and ins[0]['payload'][0].get('happened_on') == TD.isoformat(), ins)
+    check('Päivätesti: ei JS-virheitä', not errs5, errs5)
+
     # 11. Mobiili 390 px
     pg3, errs3 = new_page(b, width=390)
     over = pg3.evaluate('document.documentElement.scrollWidth')

@@ -6,7 +6,7 @@
 --
 -- Edellyttää v4:n (claude/varasto_migraatio_v4.sql). Ajetaan YHTENÄ transaktiona (begin … commit).
 -- Ennen ajoa: pg_dump. Ajon aikana kukaan ei saa kirjata varastoon (stock_movements lukitaan hetkeksi).
--- Peruutus: tiedoston lopussa (kommentoituna).
+-- Peruutus: varasto_migraatio_v5_peruutus.sql (testattu).
 -- ═══════════════════════════════════════════════════════════════════════════
 begin;
 

@@ -2,7 +2,7 @@
 // Ajo:  cd tests/kanta && npm install && node test_v5.mjs
 // Lisäksi voi ajaa oikean datan kopiolla:  node test_v5.mjs --data polku/data.json  (ei repoon — repo on julkinen)
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -53,7 +53,7 @@ insert into stock_items (id, name, kind, unit, product_id, category, unit_cost, 
  ('${I.vanha}', 'Huopakaton räystäspelti', 'length_piece', 'kpl', null, null, null, null, null, '${U}'),
  ('${I.n200}', '100x200', 'lot_length', 'kpl', null, null, 300, 200, 100, '${U}'),
  ('${I.n175}', '25x175', 'lot_length', 'kpl', null, null, null, 175, 25, '${U}'),
- ('${I.ruuvi}', 'Testiruuvi', 'piece', 'kpl', null, 'Pienrauta', 0.15, null, null, '${U}');
+ ('${I.ruuvi}', 'Testiruuvi <b>', 'piece', 'kpl', null, 'Pienrauta', 0.15, null, null, '${U}');
 insert into stock_lots (id, item_id, package_no, arrived_on, created_by) values
  ('${LOT.a}', '${I.n200}', 'A1', current_date - 30, '${U}'), ('${LOT.b}', '${I.n200}', 'B2', current_date - 30, '${U}'), ('${LOT.c}', '${I.n175}', 'C3', current_date - 30, '${U}');
 `);
@@ -112,12 +112,22 @@ x = byName(lines, 'Ruuvi 5x50 (pkt)'); check('Pakkauskoko 10 → varoitus', /Pak
 x = byName(lines, 'Räystäspelti'); check('Pituustavara €/jm 13,5 jm → 33,75', x.basis === 'jm' && Number(x.amount) === 13.5 && Number(x.value) === 33.75, x);
 x = byName(lines, 'Karapuu 134'); check('Kuutiohintainen pituustavara 0,075 m³ → 21', x.basis === 'm3' && x.unit === 'm³' && Number(x.amount) === 0.075 && Number(x.value) === 21 && /aihiomitoista 50 × 150 mm/.test(x.warn), x);
 x = byName(lines, '100x200'); check('Nippu 1,56 m³ × 300 = 468, 2 nippua', Number(x.m3) === 1.56 && Number(x.value) === 468 && x.lots === 2, x);
-x = byName(lines, 'Testiruuvi'); check('Oma nimike 100 × 0,15 = 15', Number(x.value) === 15, x);
+x = byName(lines, 'Testiruuvi <b>'); check('Oma nimike 100 × 0,15 = 15', Number(x.value) === 15, x);
 x = byName(lines, 'Mainoskynä'); check('Ostohinta 0 → puuttuu', x.value === null && x.missing_reason === 'Ostohinta puuttuu', x);
 x = byName(lines, 'Kiukaan asennusalusta Narvi'); check('Ohje: Hinnasto → tuote 5004 → Ostohinta', x.fix === 'Hinnasto → tuote 5004 → Ostohinta', x);
 x = byName(lines, 'Huopakaton räystäspelti'); check('Ohje: varaston nimike €/jm', /Huopakaton räystäspelti → Ostohinta \(€\/jm\)/.test(x.fix), x);
 x = byName(lines, '25x175'); check('Nipun ehdokkaat samalla aihiomitalla kumpi päin tahansa', x.candidates.map((c) => c.code).join(',') === '3059,3060' && Number(x.m3).toFixed(5) === '0.91875', x);
 check('Linkitetyllä/ei-nipulla ei ehdokkaita', byName(lines, 'Rullasalpa').candidates.length === 0);
+// Selaintestin (tests/varastoarvo) kiinteä data = tämän funktion tulos → pysyvät samoina
+{
+  const FIX = join(HERE, '..', 'varastoarvo', 'value_lines_fixture.json');
+  const toNum = (v) => (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v);
+  const NUMS = ['jm', 'm3', 'amount', 'unit_price', 'value'];
+  const norm = lines.map((l) => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, NUMS.includes(k) ? (v === null ? null : Number(v)) : toNum(v)])))
+    .sort((a, b) => a.item_name.localeCompare(b.item_name));
+  if (process.argv.includes('--write-fixture')) { writeFileSync(FIX, JSON.stringify(norm, null, 1) + '\n'); console.log('(kirjoitettu ' + FIX + ')'); }
+  check('Selaintestin kiinteä data vastaa kannan funktiota', existsSync(FIX) && JSON.stringify(JSON.parse(readFileSync(FIX, 'utf8'))) === JSON.stringify(norm), 'aja: node test_v5.mjs --write-fixture');
+}
 r = await q(`select item_id, sum(qty)::int q from stock_balance_lines group by 1`);
 check('Tämän päivän määrät = nykyiset saldot (stock_balance_lines)', r.every((b) => lines.find((l) => l.item_id === b.item_id)?.qty === b.q) && r.length === lines.length, { r: r.length, l: lines.length });
 
