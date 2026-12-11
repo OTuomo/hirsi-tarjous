@@ -1,0 +1,8 @@
+{
+  "name": "hirsi-tarjous-kantatestit",
+  "private": true,
+  "type": "module",
+  "description": "Kanta-SQL:n testit PGlitellä (ei koske oikeaan kantaan)",
+  "scripts": { "test": "node test_v5.mjs" },
+  "dependencies": { "@electric-sql/pglite": "^0.6.3" }
+}
