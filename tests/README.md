@@ -6,6 +6,7 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 | Kansio | Sivu | Tarkistuksia | Tehty |
 |--------|------|--------------|-------|
 | `hinnasto/` | `orders/hinnasto.html` — Varasto-osio, alaraja vs saldo, toimittajan nro + EAN, mobiili | 63 | 10.12.2026 (Vaihe 27) |
+| `varastoarvo/` | `orders/print_varastoarvo.html` — varaston arvo: hintasäännöt, välisummat, Hinta puuttuu, CSV + Excel (openpyxl), sivutus, virheet, mobiili | 54 | 11.12.2026 |
 
 ## Ajo
 
@@ -13,6 +14,8 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 pip install playwright
 python3 -m playwright install chromium
 python3 tests/hinnasto/test_hinnasto.py      # repon juuresta
+pip install openpyxl                         # varastoarvo-testin Excel-tarkistus
+python3 tests/varastoarvo/test_varastoarvo.py
 ```
 
 Tulostaa `PASS`/`FAIL` jokaisesta tarkistuksesta ja lopuksi `63/63 OK`. Kuvakaappaukset

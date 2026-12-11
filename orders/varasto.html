@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-10 17:55 — Vaihe 27: varastopaikat + inventaario -->
+<!-- Claude-versio: 2026-12-11 17:30 — linkki varaston arvo -raporttiin -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -214,6 +214,7 @@
         <div class="field" style="flex:0 1 220px"><label class="label" for="fLoc">Paikka</label><select id="fLoc"></select></div>
         <div class="field" style="flex:1 1 180px"><label class="label" for="fSearch">Nippunumero tai huomio</label><input type="text" id="fSearch" maxlength="40" autocomplete="off" placeholder="haku…"></div>
         <button class="btn" id="printBtn" type="button">🖨 Tulosta nippuraportti…</button>
+        <a class="btn" href="print_varastoarvo.html" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" title="Varaston arvo ostohinnoilla (alv 0), lataus Exceliin/CSV:ksi">💶 Varaston arvo</a>
         <button class="btn" id="bulkBtn" type="button">+ Pikasyöttö (monta nippua)</button>
         <button class="btn btn-primary" id="newLotBtn" type="button">+ Uusi nippu</button>
       </div>
@@ -235,6 +236,7 @@
       <div class="field" style="max-width:420px;flex:1 1 260px"><label class="label" for="pieceSearch">Hae nimikettä</label><input type="text" id="pieceSearch" maxlength="60" autocomplete="off" placeholder="kirjoita nimen osa…"></div>
       <div class="field" id="pieceCatWrap" style="flex:0 1 240px;display:none"><label class="label" for="pieceCat">Kategoria</label><select id="pieceCat"></select></div>
       <button class="btn" id="printBtnOther" type="button">🖨 Tulosta kappaletavara…</button>
+      <a class="btn" href="print_varastoarvo.html" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" title="Varaston arvo ostohinnoilla (alv 0), lataus Exceliin/CSV:ksi">💶 Varaston arvo</a>
     </div>
     <div class="hint">Kappaletavara = tavara jolla on vain määrä (ei pituuksia). Uuden nimikkeen voi lisätä välilehdellä "Nimikkeet, laadut ja paikat".</div>
     <div class="tablewrap"><div class="tbl" style="min-width:740px" id="pieceList"></div></div>
