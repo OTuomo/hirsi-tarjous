@@ -97,6 +97,24 @@ with sync_playwright() as p:
         pg.evaluate("(t) => setTab(t)", t)
         if not pg.is_visible('.header-right a[href="print_varastoarvo.html"]'): check('Varaston arvo näkyy välilehdellä ' + t, False); break
     else: check('Varaston arvo näkyy kaikilla välilehdillä', True)
+    # 7. Nimikkeen nimi (migraatio v6, 11.12.2026): linkitetyn nimi tulee hinnastosta
+    pg.evaluate("setTab('items')"); pg.wait_for_timeout(100)
+    pg.evaluate("(id) => startEditItem(itemById(id))", I['I']['rulla']); pg.wait_for_timeout(100)
+    check('Linkitetty: nimikenttä lukittu + vihje hinnastoon', pg.eval_on_selector('#ifName', 'e => e.readOnly') and pg.is_visible('#ifNameHint') and pg.get_attribute('#ifNameHint a', 'href') == 'hinnasto.html', pg.inner_text('#ifNameHint') if pg.query_selector('#ifNameHint') else None)
+    pg.evaluate("document.getElementById('ifName').value = 'Rullasalpa uusi'")  # vaikka kenttää yritettäisiin muuttaa
+    n0 = len(log(pg)); pg.click('#ifSave'); pg.wait_for_timeout(400)
+    up = [x for x in log(pg)[n0:] if x.get('table') == 'stock_items' and x.get('op') == 'update']
+    check('Linkitetyn tallennus ei lähetä nimeä', up and 'name' not in up[0]['payload'], up)
+    check('Linkitetyn tallennus onnistuu', 'Nimike päivitetty' in pg.inner_text('#toast') and pg.evaluate("(id) => itemById(id).name", I['I']['rulla']) == 'Rullasalpa', pg.inner_text('#toast'))
+    pg.evaluate("(id) => startEditItem(itemById(id))", I['I']['n200']); pg.wait_for_timeout(100)
+    check('Varaston oma nimike: nimi muokattavissa, ei vihjettä', not pg.eval_on_selector('#ifName', 'e => e.readOnly') and not pg.is_visible('#ifNameHint'))
+    pg.fill('#ifName', '100x200 kuusi'); n0 = len(log(pg)); pg.click('#ifSave'); pg.wait_for_timeout(400)
+    up = [x for x in log(pg)[n0:] if x.get('table') == 'stock_items' and x.get('op') == 'update']
+    check('Oman nimikkeen nimi tallentuu', up and up[0]['payload'].get('name') == '100x200 kuusi', up)
+    pg.evaluate("(id) => startEditItem(itemById(id))", I['I']['rulla']); pg.wait_for_timeout(50); pg.click('#ifCancel')
+    check('Peruutus vapauttaa nimikentän (uusi nimike)', not pg.eval_on_selector('#ifName', 'e => e.readOnly') and not pg.is_visible('#ifNameHint'))
+    m = pg.evaluate("dbErrorMsg({ code: '23514', message: 'Hinnastoon linkitetyn nimikkeen nimi tulee hinnastosta' })")
+    check('Kannan nimivirhe selkokielellä', m.startswith('Hinnastosta tuodun nimikkeen nimi tulee hinnastosta'), m)
     check('Ei JS-virheitä', not errs, errs)
     b.close()
 

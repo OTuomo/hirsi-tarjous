@@ -43,6 +43,11 @@
     const T = DB[st.table]; if (!T) return err('42P01', 'no table ' + st.table);
     if (st.op === 'select') { let d = T.filter((r) => st.f.every((f) => f(r))).map((r) => Object.assign({}, r)); if (st.lim) d = d.slice(0, st.lim); return { data: d, error: null }; }
     if (st.op === 'insert') { const rows = st.payload.map((r) => Object.assign({ id: uuid(), created_at: new Date().toISOString() }, r)); T.push(...rows); return { data: st.sel ? rows : null, error: null }; }
+    if (st.op === 'update' && st.table === 'stock_items') { // migraatio v6: linkitetyn nimi tulee hinnastosta
+      const rows = T.filter((r) => st.f.every((f) => f(r)));
+      for (const r of rows) if (r.product_id && 'name' in st.payload && st.payload.name !== r.name) return err('23514', 'Hinnastoon linkitetyn nimikkeen nimi tulee hinnastosta');
+      rows.forEach((r) => Object.assign(r, st.payload)); return { data: st.sel ? rows.map((r) => Object.assign({}, r)) : null, error: null };
+    }
     return err('42501', 'mock: ei tuettu');
   }
   function from(table) {

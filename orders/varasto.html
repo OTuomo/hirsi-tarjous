@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-11 20:00 — Varaston arvo yläpalkkiin, tupla-uloskirjautuminen pois -->
+<!-- Claude-versio: 2026-12-11 20:30 — hinnastoon linkitetyn nimikkeen nimi lukittu (tulee hinnastosta, migraatio v6) -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -48,6 +48,7 @@
   .card { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:16px 20px; }
   .card-title { font-weight:600; margin-bottom:10px; }
   .hint { color:var(--text-dim); font-size:12px; }
+  #ifName[readonly] { opacity:.65; cursor:default; }
   .label { font-size:12px; color:var(--text-mid); letter-spacing:.04em; text-transform:uppercase; }
   .field { display:flex; flex-direction:column; gap:6px; min-width:0; }
   .row { display:flex; flex-wrap:wrap; gap:14px 24px; align-items:flex-end; }
@@ -287,7 +288,7 @@
       <div class="card-title" id="itemFormTitle">Lisää nimike</div>
       <form id="itemForm" novalidate>
         <div class="row">
-          <div class="field" style="flex:2 1 240px"><label class="label" for="ifName">Nimi</label><input type="text" id="ifName" maxlength="80" autocomplete="off" placeholder="esim. 50x150 sahatavara"></div>
+          <div class="field" style="flex:2 1 240px"><label class="label" for="ifName">Nimi</label><input type="text" id="ifName" maxlength="80" autocomplete="off" placeholder="esim. 50x150 sahatavara"><div class="hint" id="ifNameHint" style="display:none">Tulee hinnastosta — muutetaan <a href="hinnasto.html" target="_blank" rel="noopener">hinnastossa</a></div></div>
           <div class="field" style="flex:1 1 200px"><label class="label" for="ifKind">Tyyppi</label>
             <select id="ifKind"><option value="lot_length">Nippu (pituuksia)</option><option value="piece">Kappaletavara</option></select></div>
           <div class="field" id="ifDimsWrap" style="flex:2 1 260px"><div class="label">Mitat (mm)</div>
@@ -428,6 +429,7 @@ function dbErrorMsg(error, ctx) {
   if (code === '23514' && /Tyyppiä ei voi vaihtaa|tyyppiä ei voi vaihtaa/.test(msg)) return 'Tyyppiä ei voi vaihtaa, koska nimikkeellä on jo kirjauksia. Nimeä vanha nimike uudelleen (esim. lisää perään "vanha"), poista se käytöstä ja luo uusi nimike.';
   if (code === '23514' && /Pituustavaralle/.test(msg)) return 'Anna pituus (0,1–20 m).';
   if (code === '23514' && /linkitetyn nimikkeen kategoria/.test(msg)) return 'Hinnastosta tuodun nimikkeen kategoria tulee hinnastosta — muuta se hinnastossa.';
+  if (code === '23514' && /linkitetyn nimikkeen nimi/.test(msg)) return 'Hinnastosta tuodun nimikkeen nimi tulee hinnastosta — muuta se hinnastossa.';
   if (code === '23503' && /category/i.test(msg)) return 'Kategoriaa ei löydy (onko se juuri poistettu?). Lataa sivu uudelleen.';
   if (code === '23514' && /happened_chk/.test(msg)) return 'Päivä on liian kaukana menneisyydessä.';
   if (code === '22023' || (code === 'P0001' && /pituus|Nipulla/i.test(msg))) return msg;
@@ -2096,6 +2098,7 @@ function resetItemForm() {
   $('#ifName').value = ''; $('#ifW').value = ''; $('#ifT').value = ''; $('#ifUnit').value = 'kpl';
   $('#ifFW').value = ''; $('#ifFT').value = ''; $('#ifCost').value = ''; $('#ifSup').value = '';
   $('#ifKind').disabled = false; $('#ifKind').value = 'lot_length';
+  $('#ifName').readOnly = false; $('#ifNameHint').style.display = 'none';
   for (const o of $('#ifKind').options) o.disabled = false;
   $('#itemFormTitle').textContent = 'Lisää nimike'; $('#ifSave').textContent = 'Lisää nimike'; $('#ifCancel').style.display = 'none';
   syncKindUI(); syncCatField('', false);
@@ -2111,15 +2114,18 @@ function startEditItem(i) {
   $('#ifFW').value = i.finished_width_mm || ''; $('#ifFT').value = i.finished_thickness_mm || '';
   $('#ifCost').value = fCost(i.unit_cost); $('#ifSup').value = i.supplier_code || '';
   $('#itemFormTitle').textContent = 'Muokkaa nimikettä'; $('#ifSave').textContent = 'Tallenna muutokset'; $('#ifCancel').style.display = '';
-  syncKindUI(); syncCatField(i.category, !!i.product_id); $('#ifName').focus(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  // Hinnastoon linkitetyn nimi tulee hinnastosta (migraatio v6) → lukittu tässä
+  $('#ifName').readOnly = !!i.product_id; $('#ifNameHint').style.display = i.product_id ? '' : 'none';
+  syncKindUI(); syncCatField(i.category, !!i.product_id); (i.product_id ? $('#ifKind') : $('#ifName')).focus(); window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 let itemSaving = false;
 $('#itemForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (itemSaving) return;
   const name = $('#ifName').value.trim(), kind = $('#ifKind').value;
-  if (name.length < 1 || name.length > 80) return showToast('Anna nimikkeelle nimi (max 80 merkkiä)', 'error');
-  const row = { name };
+  const editLinked = !!(editingItemId && (itemById(editingItemId) || {}).product_id);
+  if (!editLinked && (name.length < 1 || name.length > 80)) return showToast('Anna nimikkeelle nimi (max 80 merkkiä)', 'error');
+  const row = editLinked ? {} : { name }; // linkitetyn nimeä ei lähetetä: se tulee hinnastosta
   if (kind === 'lot_length') {
     const w = parseDim($('#ifW').value), t = parseDim($('#ifT').value);
     if (w === null || t === null) return showToast('Anna leveys ja paksuus millimetreinä (1–1000), esim. 150 ja 50', 'error');
