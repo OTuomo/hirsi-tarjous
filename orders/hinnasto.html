@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-11 19:30 — tapahtumapäivä varastokirjauksiin (migraatio v5) -->
+<!-- Claude-versio: 2026-12-11 19:45 — tyhjä hinta tallennetaan nollana (varastotuotteet), selkokieliset tallennusvirheet -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -1721,6 +1721,19 @@ modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
 
 document.getElementById('saveBtn').addEventListener('click', saveProduct);
 
+// Kannan virheet tuotteen tallennuksessa selkokielellä (tunnistamattomat näytetään kuten ennen)
+const PRODUCT_FIELD_FI = { price: 'myyntihinta', name: 'nimike', code: 'tuotekoodi', unit: 'yksikkö', category: 'kategoria', vat_percent: 'alv-%', pricing_model: 'hinnoittelumalli', status: 'tila' };
+function productDbErrorMsg(error) {
+  const msg = (error && error.message) || '';
+  if (error && error.code === '23502') {
+    const col = (msg.match(/column "([^"]+)"/) || [])[1];
+    return 'Pakollinen tieto puuttuu: ' + (PRODUCT_FIELD_FI[col] || col || 'tuntematon kenttä') + ' – tuotetta ei tallennettu.';
+  }
+  if (error && error.code === '23503' && /category/i.test(msg)) return 'Kategoriaa ei löydy kategorialistasta – lataa sivu uudelleen.';
+  if (error && error.code === '42501') return 'Ei oikeutta tallentaa – kirjaudu uudelleen.';
+  return 'Virhe tallennuksessa: ' + msg;
+}
+
 async function saveProduct() {
   const model = document.getElementById('fPricingModel').value;
   const kate  = parseFloat(model === 'cubic'
@@ -1732,6 +1745,9 @@ async function saveProduct() {
   const priceValue = model === 'assembly'
     ? document.getElementById('fPriceAssembly').value
     : document.getElementById('fPrice').value;
+  // Kannassa products.price on pakollinen (oletus 0). Tyhjä hinta tallennetaan nollana (korjattu 11.12.2026: ennen
+  // tyhjä muuttui null-arvoksi ja tallennus kaatui — Sanna ei voinut muuttaa varastotuotteen nimeä).
+  const priceNum = parseFloat(priceValue);
 
   const payload = {
     code:         document.getElementById('fCode').value.trim()     || null,
@@ -1748,7 +1764,7 @@ async function saveProduct() {
     pricing_model: model,
     is_assembly:  model === 'assembly',
     kate_percent:  kate / 100,
-    price:        parseFloat(priceValue) || null,
+    price:        Number.isFinite(priceNum) && priceNum > 0 ? priceNum : 0,
   };
 
   if (model === 'cubic') {
@@ -1782,6 +1798,14 @@ async function saveProduct() {
   }
 
   if (!payload.name) { showToast('Nimike on pakollinen', 'error'); return; }
+  // Tarjouksissa näkyvällä tuotteella pitää olla hinta. Varastotuote ja piilotettu saavat olla ilman (hinta 0).
+  if (payload.status === 'active' && !(payload.price > 0)) {
+    showToast((model === 'cubic' ? 'Anna kuutiohinta ja aihiomitat'
+      : model === 'assembly' ? 'Anna myyntihinta'
+      : 'Anna ostohinta (tai myyntihinta)')
+      + ' – tuote näkyy tarjouksissa. Jos tuote on vain varastossa, valitse tilaksi Varastotuote.', 'error');
+    return;
+  }
   if (payload.barcode && !/^\d{8,14}$/.test(payload.barcode)) { showToast('EAN-koodissa pitää olla 8–14 numeroa (ei kirjaimia)', 'error'); return; }
   if (payload.supplier_code && payload.supplier_code.length > 60) { showToast('Toimittajan tuotenumero on liian pitkä (max 60 merkkiä)', 'error'); return; }
   if (payload.varasto_alaraja != null && (!(payload.varasto_alaraja >= 0) || payload.varasto_alaraja > 100000)) { showToast('Tarkista alaraja (0–100 000)', 'error'); return; }
@@ -1811,7 +1835,7 @@ async function saveProduct() {
       showToast('Tämä EAN-koodi on jo toisella tuotteella' + (other ? ': ' + (other.code ? other.code + ' ' : '') + other.name : ''), 'error'); return;
     }
     if (error.code === '23505' && /products_code_unique/.test(error.message || '')) { showToast('Tuotekoodi on jo toisella tuotteella', 'error'); return; }
-    showToast('Virhe tallennuksessa: ' + error.message, 'error'); return;
+    showToast(productDbErrorMsg(error), 'error'); return;
   }
 
   // Kokoonpanon komponentit: poistetaan vanhat rivit ja kirjoitetaan nykyiset
@@ -1903,7 +1927,7 @@ function parseCsv(text, filename) {
       code:         obj.code || obj.tuotekoodi || null,
       name,
       unit:         obj.unit || obj.yksikko || null,
-      price:        parseFloat(obj.price || obj.varastohinta) || null,
+      price:        parseFloat(obj.price || obj.varastohinta) > 0 ? parseFloat(obj.price || obj.varastohinta) : 0,
       vat_percent:  parseFloat(obj.vat_percent || obj.alvprosh) * (parseFloat(obj.alvprosh) < 1 ? 100 : 1) || 25.5,
       category:     obj.category || obj.tuoteryhma || null,
       pricing_model: obj.pricing_model || 'simple',
@@ -1916,7 +1940,15 @@ function parseCsv(text, filename) {
 
   document.getElementById('dropLabel').textContent = '✓ ' + filename;
   document.getElementById('csvPreview').style.display = 'block';
-  document.getElementById('csvInfo').textContent = `Löydettiin ${csvRows.length} tuoteriviä. Tuo lisää tai korvaa olemassa olevat saman koodin tuotteet.`;
+  // CSV:stä tuodut ovat aktiivisia (näkyvät tarjouksissa) → hinta pakollinen, kuten tuoteikkunassa
+  const noPrice = csvRows.filter(r => !(r.price > 0));
+  if (noPrice.length) {
+    const names = noPrice.slice(0, 3).map(r => (r.code ? r.code + ' ' : '') + r.name).join(', ');
+    document.getElementById('csvInfo').textContent = `Löydettiin ${csvRows.length} tuoteriviä, mutta ${noPrice.length} riviltä puuttuu hinta (${names}${noPrice.length > 3 ? ', …' : ''}). Lisää hinnat CSV:hen ja lataa se uudelleen – tuontia ei tehdä.`;
+    document.getElementById('csvImportBtn').disabled = true;
+    return;
+  }
+  document.getElementById('csvInfo').textContent = `Löydettiin ${csvRows.length} tuoteriviä. Tuo lisää tai korvaa olemassa olevat saman koodin tuotteet.`;
   document.getElementById('csvImportBtn').disabled = csvRows.length === 0;
 }
 
@@ -1971,7 +2003,7 @@ document.getElementById('csvImportBtn').addEventListener('click', async () => {
   }
 
   if (err) {
-    showToast('Tuontivirhe: ' + err.message, 'error');
+    showToast('Tuontivirhe: ' + productDbErrorMsg(err).replace(/^Virhe tallennuksessa: /, ''), 'error');
     btn.disabled = false; btn.textContent = 'Tuo tuotteet';
     return;
   }

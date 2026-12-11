@@ -5,7 +5,7 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 
 | Kansio | Sivu | Tarkistuksia | Tehty |
 |--------|------|--------------|-------|
-| `hinnasto/` | `orders/hinnasto.html` — Varasto-osio, alaraja vs saldo, toimittajan nro + EAN, mobiili, tapahtumapäivä | 72 | 10.12.2026 (Vaihe 27), päivä 11.12. |
+| `hinnasto/` | `orders/hinnasto.html` — Varasto-osio, alaraja vs saldo, toimittajan nro + EAN, mobiili, tapahtumapäivä, tyhjä hinta (varastotuote 0 €, aktiivinen vaatii hinnan, CSV, virheet suomeksi) | 85 | 10.12.2026 (Vaihe 27), päivä + hinta 11.12. |
 | `varasto/` | `orders/varasto.html` — kirjausten tapahtumapäivä (kappale-, pituus- ja nipputavara, inventaarion laskentapäivä, historia, virheviestit) | 18 | 11.12.2026 |
 | `kanta/` | Kanta-SQL PGlitellä: `schema_v4.sql` (rakenne 11.12., ei dataa) + `varasto_migraatio_v5.sql` + peruutus — tapahtumapäivä, arvo päivälle, lukitus, avaus, oikeudet | 69 | 11.12.2026 |
 | `varastoarvo/` | `orders/print_varastoarvo.html` — arvo päivälle, lukitus, uudelleenlukitus, avaus, lukittu raportti, CSV + Excel (openpyxl), virheet, mobiili. Kiinteä data `value_lines_fixture.json` tuotetaan kanta-SQL:stä (`node test_v5.mjs --write-fixture`) | 68 | 11.12.2026 |
@@ -28,7 +28,7 @@ Tulostaa `PASS`/`FAIL` jokaisesta tarkistuksesta ja lopuksi `63/63 OK`. Kuvakaap
 ## Uuden testin tekeminen
 
 - `mock-supabase.js` on muistinvarainen kanta: siemendata (`window.__DB`), kirjausloki (`window.__LOG`)
-  ja virheiden pakotus (`window.__FAIL = { taulu: true }`). Se jäljittelee kannan tärkeimmät säännöt
-  (EAN uniikki, saldo ei negatiiviseksi, poistettuun paikkaan ei lisätä, `stock_count`, `stock_item_for_product`).
+  ja virheiden pakotus (`window.__FAIL = { taulu: true }`, tietty kantavirhe `window.__FAILERR = { taulu: { code, message } }`). Se jäljittelee kannan tärkeimmät säännöt
+  (EAN uniikki, `products.price` ei null, saldo ei negatiiviseksi, poistettuun paikkaan ei lisätä, `stock_count`, `stock_item_for_product`).
 - Testi tarkistaa sekä näkymän että sen, mitä sivu lähettää kantaan (`__LOG`).
 - varasto.html:n testit (10.12., 47 tarkistusta) eivät jääneet talteen — tehdään tähän samaan malliin seuraavan varasto-muutoksen yhteydessä.

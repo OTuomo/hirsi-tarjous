@@ -4,7 +4,8 @@
   const L1 = '11111111-1111-4111-8111-111111111111', L2 = '22222222-2222-4222-8222-222222222222', L3 = '33333333-3333-4333-8333-333333333333';
   const P = {
     rulla: 'aaaaaaaa-0000-4000-8000-000000000001', vasta: 'aaaaaaaa-0000-4000-8000-000000000002', ruuvi: 'aaaaaaaa-0000-4000-8000-000000000003',
-    hirsi: 'aaaaaaaa-0000-4000-8000-000000000004', tyo: 'aaaaaaaa-0000-4000-8000-000000000005', pelti: 'aaaaaaaa-0000-4000-8000-000000000006'
+    hirsi: 'aaaaaaaa-0000-4000-8000-000000000004', tyo: 'aaaaaaaa-0000-4000-8000-000000000005', pelti: 'aaaaaaaa-0000-4000-8000-000000000006',
+    pala: 'aaaaaaaa-0000-4000-8000-000000000007'
   };
   const I = { rulla: 'bbbbbbbb-0000-4000-8000-000000000001', vasta: 'bbbbbbbb-0000-4000-8000-000000000002', pelti: 'bbbbbbbb-0000-4000-8000-000000000006' };
   const prod = (id, code, name, category, unit, extra) => Object.assign({ id, code, name, category, unit, price: 1, vat_percent: 25.5, status: 'active', active: true, pricing_model: 'simple', ostohinta: 1, kate_percent: 0, kpl: 1, varasto_maara: null, varasto_alaraja: null, supplier_code: null, barcode: null }, extra || {});
@@ -21,7 +22,9 @@
       prod(P.ruuvi, '4003', 'Ruuvi 5x50', 'Pienrauta', 'Kpl', { varasto_alaraja: 2, status: 'stock_only' }),
       prod(P.hirsi, '2000', 'Hirsi 200x200', 'Hirret', 'jm', { pricing_model: 'cubic', varasto_alaraja: 10 }),
       prod(P.tyo, '10', 'Asennustyö', 'Työ', 'h'),
-      prod(P.pelti, '7000', 'Räystäspelti', 'Kattotarvikkeet', 'jm', { varasto_alaraja: 8 })
+      prod(P.pelti, '7000', 'Räystäspelti', 'Kattotarvikkeet', 'jm', { varasto_alaraja: 8 }),
+      // Sannan 11.12. tapaus: varastosta luotu tuote ilman ostohintaa (hinta 0)
+      prod(P.pala, '5017', 'Palosuojalevy Warma Steel', 'Pienrauta', 'kpl', { status: 'stock_only', price: 0, ostohinta: null })
     ],
     stock_items: [
       { id: I.rulla, product_id: P.rulla, name: 'Rullasalpa', kind: 'piece', unit: 'kpl', active: true },
@@ -39,6 +42,7 @@
   window.__IDS = { P, I, L1, L2, L3 };
   window.__LOG = [];
   window.__FAIL = {}; // esim. { stock_product_balances: true }
+  window.__FAILERR = {}; // pakotettu kantavirhe tauluun, esim. { products: { code: '23502', message: '…' } }
   const sameLoc = (a, b) => (a || null) === (b || null);
   function balance(itemId, loc, len) { return DB.stock_movements.filter(m => m.item_id === itemId && sameLoc(m.location_id, loc) && (m.length_mm || null) === (len || null)).reduce((s, m) => s + m.qty, 0); }
   function viewBalances() {
@@ -62,6 +66,14 @@
   function exec(st) {
     window.__LOG.push({ table: st.table, op: st.op, payload: JSON.parse(JSON.stringify(st.payload || null)) });
     if (window.__FAIL[st.table]) return err('42P01', 'relation does not exist');
+    if (window.__FAILERR && window.__FAILERR[st.table]) return { data: null, error: window.__FAILERR[st.table] };
+    // products.price on kannassa NOT NULL (oletus 0): puuttuva avain → 0, eksplisiittinen null → virhe
+    if (st.table === 'products' && (st.op === 'insert' || st.op === 'update')) {
+      for (const r of (st.op === 'insert' ? st.payload : [st.payload])) {
+        if ('price' in r && r.price === null) return err('23502', 'null value in column "price" of relation "products" violates not-null constraint');
+        if (st.op === 'insert' && !('price' in r)) r.price = 0;
+      }
+    }
     if (st.table === 'stock_product_balances') return { data: viewBalances(), error: null };
     const T = DB[st.table]; if (!T) return err('42P01', 'no table ' + st.table);
     const match = r => st.filters.every(f => f(r));
@@ -91,6 +103,7 @@
       not(c) { st.filters.push(r => r[c] !== null && r[c] !== undefined); return b; },
       eq(c, v) { st.filters.push(r => r[c] === v); return b; }, single() { st.single = true; return b; },
       insert(rows) { st.op = 'insert'; st.payload = Array.isArray(rows) ? rows : [rows]; return b; },
+      upsert(rows) { st.op = 'insert'; st.upsert = true; st.payload = Array.isArray(rows) ? rows : [rows]; return b; }, // CSV-tuonti: uudet koodit lisätään
       update(p) { st.op = 'update'; st.payload = p; return b; }, delete() { st.op = 'delete'; return b; },
       then(res, rej) { return new Promise(r => setTimeout(r, 5)).then(() => exec(st)).then(res, rej); }
     };

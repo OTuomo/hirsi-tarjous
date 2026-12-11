@@ -151,7 +151,7 @@ with sync_playwright() as p:
     # 9. Uusi tuote
     pg.click('#newBtn'); pg.select_option('#fCategory', 'Pienrauta'); pg.wait_for_timeout(50)
     check('Uusi tuote: "Tallenna ensin"', 'Tallenna tuote ensin' in (sec(pg) or ''))
-    pg.fill('#fName', 'Testisarana'); pg.fill('#fBarcode', '12ab'); pg.click('#saveBtn'); pg.wait_for_timeout(100)
+    pg.fill('#fName', 'Testisarana'); pg.fill('#fOstohinta', '2'); pg.fill('#fBarcode', '12ab'); pg.click('#saveBtn'); pg.wait_for_timeout(100)
     check('EAN kirjaimilla → virhe', 'EAN-koodissa' in toast(pg), toast(pg))
     pg.fill('#fBarcode', '6412345678901'); pg.click('#saveBtn'); pg.wait_for_timeout(200)
     check('EAN tupla → nimeää toisen tuotteen', 'Rullasalpa' in toast(pg), toast(pg))
@@ -164,7 +164,7 @@ with sync_playwright() as p:
     pg.click('#stAddToStock'); pg.select_option('#stLocSel', pg.evaluate('__IDS.L1')); pg.fill('#stQty', '4'); pg.click('#stSave'); pg.wait_for_timeout(400)
     check('Uusi tuote heti varastoon: 4 Kpl', 'yhteensä 4 kpl' in (sec(pg) or '').lower(), sec(pg))
     pg.click('#cancelBtn')
-    pg.click('#newBtn'); pg.select_option('#fCategory', 'Työ'); pg.fill('#fName', 'Testityö'); pg.click('#saveBtn'); pg.wait_for_timeout(300)
+    pg.click('#newBtn'); pg.select_option('#fCategory', 'Työ'); pg.fill('#fName', 'Testityö'); pg.fill('#fOstohinta', '40'); pg.click('#saveBtn'); pg.wait_for_timeout(300)
     check('Uusi Työ-tuote → ikkuna sulkeutuu kuten ennen', not pg.is_visible('#modal') and toast(pg) == 'Tuote lisätty ✓', toast(pg))
     # olemassa olevan päivitys ei koske varasto_maaraan
     open_edit(pg, 'vasta'); pg.fill('#fVarastoAlaraja', '3'); n0 = len(log(pg)); pg.click('#saveBtn'); pg.wait_for_timeout(300)
@@ -204,6 +204,46 @@ with sync_playwright() as p:
     ins = [x for x in log(pg5)[n0:] if x.get('table') == 'stock_movements' and x.get('op') == 'insert']
     check('Oletuksena kirjaus tälle päivälle', ins and ins[0]['payload'][0].get('happened_on') == TD.isoformat(), ins)
     check('Päivätesti: ei JS-virheitä', not errs5, errs5)
+
+    # 10c. Tyhjä hinta (11.12.2026 ilta): Sannan varastotuotteen nimenmuutos kaatui "null value in column price"
+    pg6, errs6 = new_page(b)
+    def prod6(code): return pg6.evaluate("(c)=>__DB.products.find(p=>p.code===c)", code)
+    def ups(n0, op='update'): return [x for x in log(pg6)[n0:] if x.get('table') == 'products' and x.get('op') == op]
+    open_edit(pg6, 'pala')
+    check('Varastotuote ilman ostohintaa: hintakenttä tyhjä/0', pg6.input_value('#fOstohinta') == '' and pg6.input_value('#fActive') == 'stock_only', [pg6.input_value('#fOstohinta'), pg6.input_value('#fActive')])
+    pg6.fill('#fName', 'Palosuojalevy 480x980mm Warma Steel'); n0 = len(log(pg6)); pg6.click('#saveBtn'); pg6.wait_for_timeout(300)
+    u = ups(n0)
+    check('Nimenmuutos ilman ostohintaa tallentuu, hinta 0 (ei null)', u and u[0]['payload']['price'] == 0 and u[0]['payload']['name'] == 'Palosuojalevy 480x980mm Warma Steel', u)
+    check('Kannassa uusi nimi, ei virhettä', prod6('5017')['name'] == 'Palosuojalevy 480x980mm Warma Steel' and 'Virhe' not in toast(pg6) and 'null' not in toast(pg6), toast(pg6))
+    open_edit(pg6, 'pala'); pg6.select_option('#fActive', 'active'); n0 = len(log(pg6)); pg6.click('#saveBtn'); pg6.wait_for_timeout(200)
+    check('Aktiiviseksi ilman hintaa → selkokielinen ilmoitus, ei lähetetä', 'Anna ostohinta' in toast(pg6) and 'Varastotuote' in toast(pg6) and not ups(n0), toast(pg6))
+    pg6.fill('#fOstohinta', '12,5'.replace(',', '.')); n0 = len(log(pg6)); pg6.click('#saveBtn'); pg6.wait_for_timeout(300)
+    u = ups(n0)
+    check('Ostohinnalla aktiiviseksi: hinta lasketaan (12.5) ja ostohinta tallentuu', u and abs(u[0]['payload']['price'] - 12.5) < 1e-9 and u[0]['payload']['ostohinta'] == 12.5 and u[0]['payload']['status'] == 'active', u)
+    pg6.click('#newBtn'); pg6.select_option('#fCategory', 'Pienrauta'); pg6.fill('#fName', 'Hinnaton aktiivinen'); n0 = len(log(pg6)); pg6.click('#saveBtn'); pg6.wait_for_timeout(200)
+    check('Uusi aktiivinen ilman hintaa → ilmoitus, ei lähetetä', 'Anna ostohinta' in toast(pg6) and not ups(n0, 'insert'), toast(pg6))
+    pg6.select_option('#fActive', 'stock_only'); n0 = len(log(pg6)); pg6.click('#saveBtn'); pg6.wait_for_timeout(300)
+    i = ups(n0, 'insert')
+    check('Uusi varastotuote ilman hintaa → tallentuu hinnalla 0', i and i[0]['payload'][0]['price'] == 0 and i[0]['payload'][0]['status'] == 'stock_only', i)
+    pg6.click('#cancelBtn')
+    pg6.evaluate("""__FAILERR.products = { code: '23502', message: 'null value in column "unit" of relation "products" violates not-null constraint' }""")
+    open_edit(pg6, 'vasta'); pg6.click('#saveBtn'); pg6.wait_for_timeout(200)
+    check('Kannan pakollinen-virhe suomeksi', toast(pg6).startswith('Pakollinen tieto puuttuu: yksikkö'), toast(pg6))
+    pg6.evaluate("__FAILERR.products = { code: 'XX000', message: 'jokin muu' }"); pg6.click('#saveBtn'); pg6.wait_for_timeout(200)
+    check('Tuntematon kantavirhe näytetään kuten ennen', toast(pg6) == 'Virhe tallennuksessa: jokin muu', toast(pg6))
+    pg6.evaluate("__FAILERR = {}"); pg6.click('#cancelBtn')
+    # CSV: hinnattomat rivit estävät tuonnin selkeällä viestillä
+    pg6.click('#csvBtn')
+    pg6.evaluate("parseCsv('code;name;price\\n5100;Kiuaskivi;\\n5101;Kivikori;12\\n', 'x.csv')")
+    info = pg6.inner_text('#csvInfo')
+    check('CSV: hinta puuttuu → viesti ja tuonti estetty', '1 riviltä puuttuu hinta' in info and '5100 Kiuaskivi' in info and pg6.is_disabled('#csvImportBtn'), info)
+    pg6.evaluate("parseCsv('code;name;price\\n5100;Kiuaskivi;3\\n5101;Kivikori;12\\n', 'x.csv')")
+    st = pg6.evaluate("[document.getElementById('csvInfo').textContent, document.getElementById('csvImportBtn').disabled]")
+    check('CSV: kaikilla hinta → tuonti sallittu', st[0].startswith('Löydettiin 2 tuoteriviä.') and st[1] is False, st)
+    n0 = len(log(pg6)); pg6.click('#csvImportBtn'); pg6.wait_for_timeout(300)
+    i = [x for x in log(pg6)[n0:] if x.get('table') == 'products']
+    check('CSV-tuonti lähettää hinnat', i and [r['price'] for r in i[0]['payload']] == [3, 12] and '2 tuotetta tuotu' in toast(pg6), [i, toast(pg6)])
+    check('Hintatesti: ei JS-virheitä', not errs6, errs6)
 
     # 11. Mobiili 390 px
     pg3, errs3 = new_page(b, width=390)
