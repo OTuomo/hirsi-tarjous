@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-11-05 19:40 -->
+<!-- Claude-versio: 2026-12-12 10:30 — kelluvat siirtymänapit (↑↓ / ↑) -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -277,17 +277,21 @@
   .week-input::placeholder { color: var(--text-dim); }
   .week-dates { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--text-dim); white-space: nowrap; flex: 1; }
 
-  /* KELLUVAT SIIRTYMÄNAPIT */
+  /* KELLUVAT SIIRTYMÄNAPIT (12.12.2026) — ↑↓ näkyvät vain kun sivu on ruutua pidempi; tila "top": vain ↑ vierityksen jälkeen */
   .scroll-nav { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 90; }
+  .scroll-nav[hidden] { display: none !important; }
+  html.scroll-nav-on body { padding-bottom: 124px; }     /* pitkän sivun loppu ei jää nappien alle (20 + 42 + 8 + 42 + väli) */
+  html.scroll-nav-on.scroll-nav-top body { padding-bottom: 74px; }
+  @media print { html.scroll-nav-on body { padding-bottom: 0 !important; } }
   .scroll-nav-btn {
     width: 42px; height: 42px; border-radius: 50%;
-    background: var(--panel); border: 1px solid var(--border); color: var(--accent);
-    font-size: 18px; font-weight: 700; line-height: 1; cursor: pointer;
+    font-size: 18px; font-weight: 700; line-height: 1; cursor: pointer; padding: 0;
     display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.4);
     transition: background 0.15s, transform 0.15s, border-color 0.15s;
+    background: var(--panel); border: 1px solid var(--border); color: var(--accent);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.4);
   }
-  .scroll-nav-btn:hover { background: var(--input-bg); border-color: var(--accent); transform: translateY(-2px); }
+  .scroll-nav-btn:hover { background: var(--input-bg, #333028); border-color: var(--accent); transform: translateY(-2px); }
   @media print { .scroll-nav { display: none !important; } }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -782,11 +786,6 @@
     <button class="btn btn-ghost" id="btnCopyQuote" onclick="copyQuote()">⧉ Kopioi tarjous</button>
   </div>
 
-</div>
-
-<div class="scroll-nav">
-  <button type="button" class="scroll-nav-btn" onclick="scrollToTop()" title="Takaisin alkuun">↑</button>
-  <button type="button" class="scroll-nav-btn" onclick="scrollToBottom()" title="Siirry loppuun">↓</button>
 </div>
 
 <script>
@@ -3127,15 +3126,35 @@ function toggleNav(e) {
   document.getElementById('navDropdown').classList.toggle('open');
 }
 
-// =============================================
-// KELLUVAT SIIRTYMÄNAPIT
-// =============================================
-function scrollToTop() {
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-function scrollToBottom() {
-  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
-}
+</script>
+
+<!-- KELLUVAT SIIRTYMÄNAPIT (12.12.2026). Oma script-lohko: toimii vaikka sivun muu koodi kaatuisi. -->
+<div class="scroll-nav" id="scrollNav" data-mode="both" hidden>
+  <button type="button" class="scroll-nav-btn" onclick="scrollNavTop()" title="Takaisin alkuun" aria-label="Takaisin alkuun">↑</button>
+  <button type="button" class="scroll-nav-btn" onclick="scrollNavBottom()" title="Siirry loppuun" aria-label="Siirry loppuun">↓</button>
+</div>
+<script>
+(function () {
+  const nav = document.getElementById('scrollNav');
+  if (!nav) return;
+  const TOP_ONLY = nav.dataset.mode === 'top';
+  document.documentElement.classList.toggle('scroll-nav-top', TOP_ONLY);
+  function update() {
+    const doc = document.documentElement;
+    const long = doc.scrollHeight > window.innerHeight + 40;      // sivu ei mahdu ruudulle
+    const show = TOP_ONLY
+      ? long && window.scrollY > window.innerHeight * 0.8         // ↑ vasta kun on vieritetty noin näytöllinen alas
+      : long;                                                     // ↑↓ heti kun sivu on ruutua pidempi
+    nav.hidden = !show;
+    doc.classList.toggle('scroll-nav-on', long);                  // alatila aina pitkällä sivulla (ei hyppää vierittäessä)
+  }
+  window.scrollNavTop = function () { window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  window.scrollNavBottom = function () { window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }); };
+  window.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', update);
+  if (window.ResizeObserver) new ResizeObserver(update).observe(document.body);   // sisältö latautuu myöhemmin
+  update();
+})();
 </script>
 </body>
 </html>
