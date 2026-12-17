@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-09-28 19:35 -->
+<!-- Claude-versio: 2026-12-17 21:30 — tilausvahvistus ja sovitut asiat -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -26,6 +26,7 @@
   .logo-area img { height: 36px; width: auto; }
   .logo-area .company-name { font-size: 13pt; font-weight: 700; line-height: 1.15; }
   .doc-title { font-size: 11pt; font-weight: 700; letter-spacing: 0.08em; text-align: center; flex: 1; padding-top: 6px; }
+  .doc-title .sub { font-size: 8pt; font-weight: 500; letter-spacing: 0; color: #555; margin-top: 2px; }
   .doc-meta { text-align: right; font-size: 9pt; min-width: 55mm; }
   .doc-meta table { margin-left: auto; border-collapse: collapse; }
   .doc-meta td { padding: 2px 4px; }
@@ -83,6 +84,26 @@
   .doc-footer .col.right { text-align: right; }
   .doc-footer .quote-num { font-size: 8.5pt; font-weight: 700; color: #111; margin-top: 2px; }
 
+  /* Sovitut asiat (tilausvahvistus / tarjouksen sisältö). Rivi ei katkea sivun yli, otsikko ei jää yksin sivun loppuun. */
+  .agreed-box { border: 1px solid #999; border-radius: 2px; padding: 3mm 4mm 2mm; margin-bottom: 5mm; text-align: left; }
+  .agreed-title { font-size: 9pt; font-weight: 700; letter-spacing: 0.06em; margin-bottom: 2mm; break-after: avoid; page-break-after: avoid; }
+  .agreed-group { margin-bottom: 2.5mm; }
+  .agreed-h { font-size: 9.5pt; font-weight: 600; margin-bottom: 1mm; break-after: avoid; page-break-after: avoid; }
+  .agreed-row { display: flex; gap: 2.5mm; font-size: 9.5pt; line-height: 1.4; padding: 0.4mm 0; break-inside: avoid; page-break-inside: avoid; }
+  .agreed-row .mk { flex: 0 0 4mm; text-align: center; }
+  .agreed-row .tx { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chk { display: inline-block; width: 3.4mm; height: 3.4mm; border: 1.2px solid #222; vertical-align: middle; box-sizing: border-box; }
+  .agreed-row .chk { margin-top: 0.8mm; }
+  .internal-box { border: 1.5px dashed #b45309; background: #fff7e0; padding: 2.5mm 4mm; margin-bottom: 5mm; text-align: left; break-inside: avoid; page-break-inside: avoid; }
+  .internal-box .hd { font-size: 8.5pt; font-weight: 700; letter-spacing: 0.05em; color: #92400e; margin-bottom: 1mm; }
+  .internal-box .txt { font-size: 9.5pt; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .closing-text { font-size: 9.5pt; margin-top: 4mm; margin-bottom: 4mm; text-align: left; }
+  .product-table td.center { text-align: center; }
+  /* Alatunniste ei jää yksin viimeiselle sivulle: yhteenveto siirtyy sen mukana (vain uudet tulosteet, ks. root.className) */
+  .loading.ei-orpoa { padding-bottom: 0; }   /* #rootin alareunus teki joskus tyhjän viimeisen sivun */
+  .ei-orpoa .product-table tfoot { break-before: avoid; page-break-before: avoid; }
+  .ei-orpoa .product-table .summary-row { break-after: avoid; page-break-after: avoid; }
+
   @media print {
     body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .no-print { display: none !important; }
@@ -114,6 +135,32 @@ async function sbGet(table, params = '') {
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
   });
   return r.json();
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// Sovitut asiat (quotes.agreed_items): [{h, out, rows:[teksti,…]}]. Sietää virheellisen datan:
+// ei-taulukko → tyhjä, ei-merkkijonorivit ja tyhjät rivit pois, ryhmät joilla ei ole rivejä pois.
+function parseAgreed(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  raw.forEach(g => {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return;
+    const rows = (Array.isArray(g.rows) ? g.rows : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
+    if (!rows.length) return;
+    out.push({ h: typeof g.h === 'string' ? g.h.trim() : '', out: g.out === true, rows });
+  });
+  return out;
+}
+
+// mode: 'bullet' (asiakkaalle ja tarjous), 'check' (oma kappale: tyhjä ruutu normaaliriveillä). ✕-rivit ilman ruutua.
+function agreedBoxHTML(groups, title, mode) {
+  if (!groups.length) return '';
+  return `<div class="agreed-box"><div class="agreed-title">${title}</div>` + groups.map(g =>
+    `<div class="agreed-group">${g.h ? `<div class="agreed-h">${esc(g.h)}</div>` : ''}` + g.rows.map(t =>
+      `<div class="agreed-row${g.out ? ' out' : ''}"><span class="mk${g.out ? ' x' : ''}">${g.out ? '✕' : mode === 'check' ? '<span class="chk"></span>' : '•'}</span><span class="tx">${esc(t)}</span></div>`).join('') + `</div>`).join('') + `</div>`;
 }
 
 function fmt(n) {
@@ -231,14 +278,14 @@ window.addEventListener('DOMContentLoaded', async () => {
   await window._authReady;
   const params = new URLSearchParams(window.location.search);
   const id = params.get('id');
-  const showPrices = params.get('prices') !== '0';
-  const showQty = showPrices && params.get('qty') !== '0';
-  const showTpl = params.get('tpl') === '1'; // mallin nimi tulosteessa (2026-09-28, kohta 5)
+  let showPrices = params.get('prices') !== '0';
+  let showQty = showPrices && params.get('qty') !== '0';
+  let showTpl = params.get('tpl') === '1'; // mallin nimi tulosteessa (2026-09-28, kohta 5)
   if (!id) { document.getElementById('root').textContent = 'Tarjousnumero puuttuu URL:sta.'; return; }
 
   const [quoteArr, custArr] = await Promise.all([
     sbGet('quotes', `?id=eq.${id}&select=*`),
-    sbGet('customers', '?select=id,name,address,city,billing_address,billing_postal_code,billing_city,email')
+    sbGet('customers', '?select=id,name,address,city,billing_address,billing_postal_code,billing_city,email,phone')
   ]);
   const q = Array.isArray(quoteArr) ? quoteArr[0] : null;
   if (!q) { document.getElementById('root').textContent = 'Tarjousta ei löydy.'; return; }
@@ -251,6 +298,13 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   let sections = [];
   try { sections = JSON.parse(q.sections_json || '[]'); } catch(e) {}
+
+  // Tilausvahvistus (doc=tilaus) ei koske myymälärivejä: ne tulostuvat kuten ennenkin.
+  const docTilaus = params.get('doc') === 'tilaus' && q.sale_type !== 'myymala';
+  const oma = docTilaus && params.get('oma') === '1';
+  const showAgreedOnOffer = !docTilaus && q.sale_type !== 'myymala' && params.get('sovitut') === '1';
+  if (docTilaus) { showPrices = false; showQty = oma; showTpl = false; }
+  const agreedGroups = (docTilaus || showAgreedOnOffer) ? parseAgreed(q.agreed_items) : [];
 
   const discountPercent = parseFloat(q.discount_percent) || 0;
   // HUOM: discountPercent vaikuttaa vain loppusummiin, ei näy omana rivinä tulosteella —
@@ -293,12 +347,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
 
   // colspan: showPrices lisää 2, showQty lisää 2
-  const colspanSec = 1 + (showQty ? 2 : 0) + (showPrices ? 2 : 0);
+  const colspanSec = 1 + (showQty ? 2 : 0) + (showPrices ? 2 : 0) + (oma ? 1 : 0);
 
   let rowsHTML = '';
   sections.forEach(sec => {
     if (!sec.active) return;
-    rowsHTML += `<tr class="section-hdr"><td colspan="${colspanSec}">${sec.name}</td></tr>`;
+    rowsHTML += `<tr class="section-hdr"><td colspan="${colspanSec}">${esc(sec.name)}</td></tr>`;
     sec.rows.forEach(row => {
       if (row.hidden) return; // piilotettu rivi (2026-09) — ei tulosteelle, ks. tarjous.html
       if (!(parseFloat(row.qty) > 0)) return;
@@ -306,9 +360,10 @@ window.addEventListener('DOMContentLoaded', async () => {
       const rs = (parseFloat(row.qty)||0) * (parseFloat(row.price)||0);
       const rsVat = grossPrice(rs, row.vatPercent);
       rowsHTML += `<tr>
-        <td>${teksti}</td>
-        ${showQty ? `<td class="right">${row.qty || ''}</td><td>${row.unit || ''}</td>` : ''}
+        <td>${esc(teksti)}</td>
+        ${showQty ? `<td class="right">${esc(row.qty || '')}</td><td>${esc(row.unit || '')}</td>` : ''}
         ${showPrices ? `<td class="right" style="line-height:1.3;">${priceCellHTML(row)}</td><td class="right" style="line-height:1.3;">${rs ? fmt(rs) + ' €' : ''}<br>${rs ? '<span style="font-size:7.5pt;color:#777;">' + fmt(rsVat) + ' €</span>' : ''}</td>` : ''}
+        ${oma ? `<td class="center"><span class="chk"></span></td>` : ''}
       </tr>`;
     });
   });
@@ -317,6 +372,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     <th>Tuote ja lisätiedot</th>
     ${showQty ? `<th class="right" style="width:9%">Määrä</th><th style="width:7%">Yksikkö</th>` : ''}
     ${showPrices ? `<th class="right" style="width:15%">Alv 0%<br><span style="font-weight:400;font-size:7.5pt;color:#777;">sis. ALV</span></th><th class="right" style="width:18%">Rivihinta<br><span style="font-weight:400;font-size:7.5pt;color:#777;">sis. ALV</span></th>` : ''}
+    ${oma ? `<th style="width:13%;text-align:center;">Toimitettu</th>` : ''}
   `;
   const theadHTML = `<tr>${theadCols}</tr>`;
 
@@ -338,7 +394,8 @@ window.addEventListener('DOMContentLoaded', async () => {
         </table>
       </div>
     </div>
-    ${q.footer_text ? `<div class="footer-text">${q.footer_text}</div>` : ''}
+    ${(q.footer_text && !oma) ? `<div class="footer-text">${esc(q.footer_text)}</div>` : ''}
+    ${(docTilaus && !oma) ? `<div class="closing-text">Tarkistattehan, että tiedot vastaavat sovittua. Jos jokin poikkeaa, olkaa heti yhteydessä myyntiin.</div>` : ''}
   </td></tr>`;
 
   // Myymälästä tulleet ostokset (sale_type='myymala') tulostetaan joko kuittina (maksettu heti
@@ -347,9 +404,23 @@ window.addEventListener('DOMContentLoaded', async () => {
   const isMyymala = q.sale_type === 'myymala';
   const isReceipt = isMyymala && !q.requires_invoice;
   const isMyymalaInvoice = isMyymala && !!q.requires_invoice;
-  const docTitle = isReceipt ? 'KUITTI' : isMyymalaInvoice ? 'TILAUSVAHVISTUS' : 'TARJOUS';
-  const numberLabel = isReceipt ? 'Kuittinumero' : isMyymalaInvoice ? 'Tilausnumero' : 'Tarjousnumero';
-  document.title = (isReceipt ? 'Kuitti' : isMyymalaInvoice ? 'Tilausvahvistus' : 'Tarjous') + ' — Okkosen Puutuote';
+  const docTitle = docTilaus ? 'TILAUSVAHVISTUS' + (oma ? '<div class="sub">Oma kappale, ei asiakkaalle</div>' : '') : isReceipt ? 'KUITTI' : isMyymalaInvoice ? 'TILAUSVAHVISTUS' : 'TARJOUS';
+  const numberLabel = (docTilaus || isMyymalaInvoice) ? 'Tilausnumero' : isReceipt ? 'Kuittinumero' : 'Tarjousnumero';
+  document.title = (docTilaus ? (oma ? 'Tilausvahvistus (oma)' : 'Tilausvahvistus') : isReceipt ? 'Kuitti' : isMyymalaInvoice ? 'Tilausvahvistus' : 'Tarjous') + ' — Okkosen Puutuote';
+  const metaRows = docTilaus
+    ? (q.delivery_week ? `<tr><td>Toimitusviikko</td><td>${esc(fmtDeliveryWeek(q.delivery_week))}</td></tr>` : '') +
+      (q.order_confirmed_on ? `<tr><td>Tilaus vahvistettu</td><td>${esc(fmtDate(q.order_confirmed_on))}</td></tr>` : '')
+    : `${q.delivery_week ? `<tr><td>Toimitusviikko</td><td>${esc(fmtDeliveryWeek(q.delivery_week))}</td></tr>` : ''}
+          <tr><td>${isMyymala ? 'Päivämäärä' : 'Tarjouksen antopäivä'}</td><td>${esc(fmtDate(q.created_at))}</td></tr>
+          ${isMyymala ? '' : `<tr><td>Tarjous voimassa</td><td>${esc(fmtDate(q.valid_until))}</td></tr>`}`;
+  // Oma kappale: sisäinen huomio erillisessä laatikossa. Asiakkaan versiossa sitä ei lueta mihinkään.
+  const internalHTML = (oma && q.internal_note && String(q.internal_note).trim())
+    ? `<div class="internal-box"><div class="hd">Sisäinen huomio</div><div class="txt">${esc(q.internal_note)}</div></div>` : '';
+  const agreedHTML = agreedBoxHTML(agreedGroups, docTilaus ? 'SOVITTU ASIAKKAAN KANSSA' : 'TARJOUKSEN SISÄLTÖ', oma ? 'check' : 'bullet');
+
+  // Tavallisen tarjouksen/kuitin #root pitää vanhan "loading"-luokkansa (harmaa teksti, väljät reunat), ettei nykyinen ulkoasu muutu.
+  if (docTilaus) document.getElementById('root').className = 'ei-orpoa';
+  else if (agreedHTML) document.getElementById('root').classList.add('ei-orpoa');
 
   document.getElementById('root').innerHTML = `
   <div class="page-wrap">
@@ -362,19 +433,18 @@ window.addEventListener('DOMContentLoaded', async () => {
       <div class="doc-title">${docTitle}</div>
       <div class="doc-meta">
         <table>
-          <tr><td>${numberLabel}</td><td>${q.quote_number || ''}</td></tr>
-          ${q.delivery_week ? `<tr><td>Toimitusviikko</td><td>${fmtDeliveryWeek(q.delivery_week)}</td></tr>` : ''}
-          <tr><td>${isMyymala ? 'Päivämäärä' : 'Tarjouksen antopäivä'}</td><td>${fmtDate(q.created_at)}</td></tr>
-          ${isMyymala ? '' : `<tr><td>Tarjous voimassa</td><td>${fmtDate(q.valid_until)}</td></tr>`}
+          <tr><td>${numberLabel}</td><td>${esc(q.quote_number)}</td></tr>
+          ${metaRows}
         </table>
       </div>
     </div>
 
     <div class="info-row">
       <div class="customer-block" style="text-align:left;">
-        <div class="name">${custName}</div>
-        ${custStreet ? `<div style="font-size:11pt;">${custStreet}</div>` : ''}
-        ${custCityLine ? `<div style="font-size:11pt;">${custCityLine}</div>` : ''}
+        <div class="name">${esc(custName)}</div>
+        ${custStreet ? `<div style="font-size:11pt;">${esc(custStreet)}</div>` : ''}
+        ${custCityLine ? `<div style="font-size:11pt;">${esc(custCityLine)}</div>` : ''}
+        ${(oma && cust && cust.phone) ? `<div style="font-size:10pt;">Puh. ${esc(cust.phone)}</div>` : ''}
       </div>
       <div class="summary-top">
         <table>
@@ -389,9 +459,11 @@ window.addEventListener('DOMContentLoaded', async () => {
       </div>
     </div>
 
-    ${q.notes ? `<div style="font-size:10pt;font-weight:600;margin-bottom:2mm;text-align:left;">${q.notes}</div>` : ''}
-    ${(!isReceipt && !isMyymalaInvoice && showTpl && q.source_template_name) ? `<div style="font-size:10pt;font-weight:600;margin-bottom:2mm;text-align:left;">Malli: ${q.source_template_name}</div>` : ''}
-    <div class="intro-text">${isReceipt ? 'Kiitos ostoksestasi!' : isMyymalaInvoice ? 'Toimitus/palvelu on suoritettu. Lasku lähetetään erikseen.' : 'Kiitämme tarjouspyynnöstänne. Tarjoamme tuotteitamme teille seuraavasti:'}</div>
+    ${q.notes ? `<div style="font-size:10pt;font-weight:600;margin-bottom:2mm;text-align:left;">${esc(q.notes)}</div>` : ''}
+    ${(!isReceipt && !isMyymalaInvoice && showTpl && q.source_template_name) ? `<div style="font-size:10pt;font-weight:600;margin-bottom:2mm;text-align:left;">Malli: ${esc(q.source_template_name)}</div>` : ''}
+    ${oma ? '' : `<div class="intro-text">${docTilaus ? 'Kiitämme tilauksestanne. Vahvistamme tilauksen seuraavasti:' : isReceipt ? 'Kiitos ostoksestasi!' : isMyymalaInvoice ? 'Toimitus/palvelu on suoritettu. Lasku lähetetään erikseen.' : 'Kiitämme tarjouspyynnöstänne. Tarjoamme tuotteitamme teille seuraavasti:'}</div>`}
+    ${internalHTML}
+    ${agreedHTML}
 
     <table class="product-table">
       <thead>${theadHTML}</thead>
@@ -411,7 +483,7 @@ window.addEventListener('DOMContentLoaded', async () => {
             </div>
             <div class="col right">
               <span>Y-Tunnus: 3579911-5</span>
-              <div class="quote-num">${numberLabel} ${q.quote_number || ''}</div>
+              <div class="quote-num">${numberLabel} ${esc(q.quote_number)}</div>
             </div>
           </div>
         </td></tr>

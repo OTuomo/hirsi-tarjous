@@ -11,6 +11,12 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 | `kanta/` (v6) | `test_v6.mjs`: rakenne + v5 + `schema_v5_kytkenta.sql` (hinnasto↔varasto-triggerit ja -funktiot oikeasta kannasta 11.12.) + `varasto_migraatio_v6.sql` + peruutus — nimi hinnastosta, tuplanimi koodilla, tuplasuoja, kertakorjaus | 36 | 11.12.2026 |
 | `varastoarvo/` | `orders/print_varastoarvo.html` — arvo päivälle, lukitus, uudelleenlukitus, avaus, lukittu raportti, CSV + Excel (openpyxl), virheet, mobiili. Kiinteä data `value_lines_fixture.json` tuotetaan kanta-SQL:stä (`node test_v5.mjs --write-fixture`) | 68 | 11.12.2026 |
 | `navigointi/` | Kelluvat siirtymänapit: tarjous, tarjoukset, hinnasto, myymala, laskutus, varasto (↑↓ kun sivu on ruutua pidempi), kalenteri, todo (vain ↑ vierityksen jälkeen) — piilotus lyhyellä sivulla, vieritys, myöhemmin latautuvat rivit, viimeinen rivi ei jää nappien alle, tuloste. Työpöytä + 390 px mobiili. Yleinen tyhjä mock (`mock-supabase.js`). Negatiivinen kontrolli: `SCROLLNAV_ROOT=<vanha orders-kansio>` | 193 | 12.12.2026 |
+| `tulosteet/` | `test_vertailu.py`: nykyiset tulosteet (tarjous, kuitti, myymälän tilausvahvistus, tarvikelista) vertailussa golden-tiedostoihin — eivät saa muuttua vahingossa (ei `--write-golden` ilman tarkoitusta) | 54 | 17.12.2026 |
+| `tulosteet/` (tilausvahvistus) | `test_tilausvahvistus.py`: `print_quote.html?doc=tilaus` (asiakas + oma kappale), tarjouksen `&sovitut=1`, sovittujen asioiden laatikko, sisäinen huomio ei asiakkaan versioon, loppusummat, myymälä ennallaan, escape, tarvikelistan otsikko, pitkä lista (PDF-sivut, rivit eivät katkea). Kuvat/PDF `tulosteet/out/` | 113 | 17.12.2026 |
+| `tulosteet/` (sivunvaihto) | `test_sivunvaihto.py`: uusissa tulosteissa loppusumma on aina viimeisellä sivulla (1–50 riviä), teksti mustaa. Vaatii `pdftotext` | 5 | 17.12.2026 |
+| `tarjous/` | `test_sovitut_asiat.py`: `orders/tarjous.html` — Sovitut asiat -modaali (muokkaus, Enter, liitto, siirrot, poistot, sulkeminen), autosave-payload, vahvistuspäivä + Tilausvahvistus-napit, saveDraft-virheet ja single-flight (1 POST), tulostus- ja kopiointikysymykset (URLit), mallitila, escape, mobiili 390 px | 129 | 17.12.2026 |
+| `tarjous/` (myymäläostos) | `test_myymalaostos.py`: myymälän ostos tarjouslomakkeella — sovitut asiat ja tilausvahvistus piilossa, tulostuu kuittina ilman kysymystä; tavallinen tarjous kysyy ja tulostaa asiat | 56 | 17.12.2026 |
+| `kanta/` (tilausvahvistus) | `test_tilausvahvistus.mjs`: `agreed_items` + `order_confirmed_on` -migraatio ja peruutus PGlitellä, triggeri (Tilattu/Valmis, ei mallille/myymälälle) | 28 | 17.12.2026 |
 
 ## Ajo
 
@@ -22,7 +28,12 @@ pip install openpyxl                         # varastoarvo-testin Excel-tarkistu
 python3 tests/varastoarvo/test_varastoarvo.py
 python3 tests/varasto/test_varasto.py
 python3 tests/navigointi/test_scroll_nav.py
-cd tests/kanta && npm install && node test_v5.mjs && node test_v6.mjs   # kanta-SQL (Node 18+)
+python3 tests/tulosteet/test_vertailu.py
+python3 tests/tulosteet/test_tilausvahvistus.py
+python3 tests/tulosteet/test_sivunvaihto.py
+python3 tests/tarjous/test_sovitut_asiat.py   # kestää ~2 min (autosave-viiveet)
+python3 tests/tarjous/test_myymalaostos.py
+cd tests/kanta && npm install && node test_v5.mjs && node test_v6.mjs && node test_tilausvahvistus.mjs   # kanta-SQL (Node 18+)
 ```
 
 Tulostaa `PASS`/`FAIL` jokaisesta tarkistuksesta ja lopuksi `63/63 OK`. Kuvakaappaukset
@@ -33,6 +44,6 @@ Tulostaa `PASS`/`FAIL` jokaisesta tarkistuksesta ja lopuksi `63/63 OK`. Kuvakaap
 - `mock-supabase.js` on muistinvarainen kanta: siemendata (`window.__DB`), kirjausloki (`window.__LOG`)
   ja virheiden pakotus (`window.__FAIL = { taulu: true }`, tietty kantavirhe `window.__FAILERR = { taulu: { code, message } }`). Se jäljittelee kannan tärkeimmät säännöt
   (EAN uniikki, `products.price` ei null, saldo ei negatiiviseksi, poistettuun paikkaan ei lisätä, `stock_count`, `stock_item_for_product`).
-- Negatiivinen kontrolli (hinnasto, varasto): `ORDERS_ROOT=<vanha orders-kansio>` ajaa testit vanhaa koodia vastaan — uusien testien pitää kaatua.
+- Negatiivinen kontrolli (hinnasto, varasto, tulosteet/tilausvahvistus, tarjous): `ORDERS_ROOT=<vanha orders-kansio>` ajaa testit vanhaa koodia vastaan — uusien testien pitää kaatua.
 - Testi tarkistaa sekä näkymän että sen, mitä sivu lähettää kantaan (`__LOG`).
 - varasto.html:n testit (10.12., 47 tarkistusta) eivät jääneet talteen — tehdään tähän samaan malliin seuraavan varasto-muutoksen yhteydessä.

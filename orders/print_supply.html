@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-10-14 17:50 -->
+<!-- Claude-versio: 2026-12-17 21:30 — tilausvahvistus ja sovitut asiat -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -142,7 +142,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       const validRows = sec.rows.filter(row => !row.excluded && (row.isNote || ((row.nimikeTeksti || row.desc) && parseFloat(row.qty) > 0)));
       if (!validRows.length) return;
       const pkgLabel = sec.packageNumber ? `PAKETTI ${sec.packageNumber} — ${sec.name}` : sec.name;
-      rowsHTML += `<tr class="section-hdr"><td colspan="5">${pkgLabel}</td></tr>`;
+      rowsHTML += `<tr class="section-hdr"><td colspan="5">${esc(pkgLabel)}</td></tr>`;
       validRows.forEach(row => {
         if (row.isNote) {
           rowsHTML += `<tr class="assembly-note"><td colspan="5">${esc(row.nimikeTeksti || '')}</td></tr>`;
@@ -150,10 +150,10 @@ window.addEventListener('DOMContentLoaded', async () => {
         }
         rowsHTML += `
           <tr>
-            <td>${row.nimikeTeksti || ''}</td>
-            <td>${row.desc || ''}</td>
+            <td>${esc(row.nimikeTeksti)}</td>
+            <td>${esc(row.desc)}</td>
             <td class="right">${fmtNum(row.qty)}</td>
-            <td>${row.unit || ''}</td>
+            <td>${esc(row.unit)}</td>
             <td></td>
           </tr>`;
       });
@@ -167,14 +167,14 @@ window.addEventListener('DOMContentLoaded', async () => {
       // Piilotettu rivi (row.hidden, tarjous.html/myymala.html) ei kuulu tarvikelistalle
       const validRows = sec.rows.filter(row => !row.hidden && parseFloat(row.qty) > 0);
       if (!validRows.length) return;
-      rowsHTML += `<tr class="section-hdr"><td colspan="5">${sec.name}</td></tr>`;
+      rowsHTML += `<tr class="section-hdr"><td colspan="5">${esc(sec.name)}</td></tr>`;
       validRows.forEach(row => {
         rowsHTML += `
           <tr>
-            <td>${row.nimikeTeksti || ''}</td>
-            <td>${row.desc || ''}</td>
+            <td>${esc(row.nimikeTeksti)}</td>
+            <td>${esc(row.desc)}</td>
             <td class="right">${fmtNum(row.qty)}</td>
-            <td>${row.unit || ''}</td>
+            <td>${esc(row.unit)}</td>
             <td></td>
           </tr>`;
       });
@@ -191,21 +191,21 @@ window.addEventListener('DOMContentLoaded', async () => {
         <img src="https://otuomo.github.io/hirsi-tarjous/orders/okkonenlogopuu.svg" alt="Logo">
         <div class="company-name">OKKOSEN<br>PUUTUOTE</div>
       </div>
-      <div class="doc-title">TILAUSVAHVISTUS<br>TARVIKELISTA</div>
+      <div class="doc-title">TARVIKELISTA</div>
       <div class="doc-meta">
         <table>
           <tr><td>Päivämäärä</td><td>${fmtDate(q.created_at)}</td></tr>
-          <tr><td>Tarjousnumero</td><td>${q.quote_number || '—'}</td></tr>
+          <tr><td>Tarjousnumero</td><td>${esc(q.quote_number || '—')}</td></tr>
         </table>
       </div>
     </div>
 
     <div class="info-row">
       <div class="customer-block">
-        <div class="name">${custName}</div>
-        ${custStreet ? `<div style="font-size:11pt;">${custStreet}</div>` : ''}
-        ${custCityLine ? `<div style="font-size:11pt;">${custCityLine}</div>` : ''}
-        ${q.notes ? `<div style="margin-top:4px;color:#555;">${q.notes}</div>` : ''}
+        <div class="name">${esc(custName)}</div>
+        ${custStreet ? `<div style="font-size:11pt;">${esc(custStreet)}</div>` : ''}
+        ${custCityLine ? `<div style="font-size:11pt;">${esc(custCityLine)}</div>` : ''}
+        ${q.notes ? `<div style="margin-top:4px;color:#555;">${esc(q.notes)}</div>` : ''}
       </div>
     </div>
 
@@ -235,7 +235,7 @@ window.addEventListener('DOMContentLoaded', async () => {
             </div>
             <div class="col right">
               <span>Y-Tunnus: 3579911-5</span>
-              <div class="quote-num">Tarjousnumero ${q.quote_number || ''}</div>
+              <div class="quote-num">Tarjousnumero ${esc(q.quote_number)}</div>
             </div>
           </div>
         </td></tr>

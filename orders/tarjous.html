@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-12 10:30 — kelluvat siirtymänapit (↑↓ / ↑) -->
+<!-- Claude-versio: 2026-12-17 22:10 — tilausvahvistus ja sovitut asiat -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -180,6 +180,24 @@
   .internal-note-panel textarea { width: 100%; background: var(--input-bg); border: 1px solid var(--warn); border-radius: 6px; color: var(--text); padding: 8px; font-family: 'IBM Plex Sans', sans-serif; font-size: 13px; resize: vertical; }
   .internal-note-panel textarea:focus { outline: none; border-color: var(--accent); }
   #noteToggleBtn.has-note { background: var(--warn); color: #1a1a1a; border-color: var(--warn); }
+  /* Sovitut asiat (17.12.2026) — vihreä, jotta erottuu amber-värisestä sisäisestä huomiosta */
+  #agreedBtn.has-agreed { background: var(--success); color: #0f1a13; border-color: var(--success); }
+  #agreedModal .modal { width: 600px; max-height: 90vh; overflow-y: auto; }
+  #agreedModal .modal > * { flex-shrink: 0; }
+  .ag-help { font-size: 12px; color: var(--text-dim); line-height: 1.4; }
+  .ag-group { border: 1px solid var(--border); border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .ag-line { display: flex; align-items: center; gap: 4px; }
+  .ag-line input[type=text] { flex: 1; min-width: 0; width: auto; }
+  .ag-head input[type=text] { font-weight: 600; }
+  .ag-rows { display: flex; flex-direction: column; gap: 6px; padding-left: 10px; }
+  .ag-out { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); cursor: pointer; }
+  .ag-out input { width: auto; }
+  .ag-btn { flex: 0 0 auto; background: var(--border); border: none; color: var(--text); border-radius: 4px; cursor: pointer; font-size: 13px; padding: 5px 8px; min-width: 28px; font-family: inherit; }
+  .ag-btn:hover:not(:disabled) { background: #686578; }
+  .ag-btn:disabled { opacity: 0.3; cursor: default; }
+  .ag-btn.del:hover:not(:disabled) { background: var(--danger); }
+  .ag-add { align-self: flex-start; }
+  @media (max-width: 500px) { #agreedModal .modal { padding: 14px; } .ag-rows { padding-left: 4px; } }
   /* Merkkipaalut (2026-09) — käsin asetettavat viikot tilaus-/tuotantoaikataulun avainkohdille
      (piirustukset, ikkuna/ovi-tilaus, puuosien tilaus, tuotanto). Ei liity varastosaldoon,
      pelkkää aikataulutusta. Katso order_milestones-taulu. Piilossa oletuksena, avautuu
@@ -319,6 +337,7 @@
   <div class="header-right">
     <span class="saving" id="saveStatus"></span>
     <button class="btn btn-secondary" id="noteToggleBtn" onclick="toggleInternalNote()" style="padding:6px 14px;font-size:12px;" title="Sisäinen huomio — näkyy vain tässä sovelluksessa, ei koskaan tulosteessa">🔒 Sisäinen huomio</button>
+    <button class="btn btn-secondary" id="agreedBtn" onclick="openAgreedModal()" style="padding:6px 14px;font-size:12px;" title="Asiakkaan kanssa sovitut asiat — voivat tulostua tarjoukselle ja tilausvahvistukselle">🤝 Sovitut asiat</button>
     <button class="btn btn-secondary" id="btnPakkauslista" onclick="openPackingPage()" style="padding:6px 14px;font-size:12px;" title="Avaa erillinen pakkauslista omassa ikkunassa — voit vetää sen toiselle näytölle">📦 Pakkauslista</button>
     <button class="btn btn-secondary" id="saveDraftBtn" onclick="saveDraft()" style="padding:6px 14px;font-size:12px;">💾 Tallenna</button>
     <button class="btn btn-secondary" id="btnSaveAsTemplate" onclick="saveAsTemplate()" style="padding:6px 14px;font-size:12px;" title="Tallentaa tämänhetkisen sisällön uudeksi malliksi — tämä tarjous jatkuu ennallaan">📑 Tallenna malliksi</button>
@@ -335,6 +354,19 @@
   </div>
 </header>
 
+
+<!-- SOVITUT ASIAT MODAL (17.12.2026) -->
+<div class="modal-overlay" id="agreedModal">
+  <div class="modal">
+    <h2>Sovitut asiat</h2>
+    <div class="ag-help">Nämä voivat tulostua asiakkaalle. Omat muistiinpanot → 🔒 Sisäinen huomio.</div>
+    <div id="agreedGroups" style="display:flex;flex-direction:column;gap:12px;"></div>
+    <button type="button" class="btn btn-ghost btn-sm ag-add" id="agreedAddGroup">+ Lisää otsikko</button>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="agreedClose">Sulje</button>
+    </div>
+  </div>
+</div>
 
 <!-- TEKSTIPOHJAT MODAL -->
 <div class="modal-overlay" id="textTplModal">
@@ -770,6 +802,14 @@
         Toimitettu
       </label>
     </div>
+    <!-- TILAUSVAHVISTUS (näkyy vain Tilattu/Valmis-tilassa, ei mallitilassa) -->
+    <div id="orderConfirmBar" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 12px;background:rgba(61,186,110,0.08);border:1px solid rgba(61,186,110,0.3);border-radius:4px;">
+      <span style="font-size:11px;color:var(--success);font-family:'IBM Plex Mono',monospace;font-weight:600;white-space:nowrap;">Tilaus vahvistettu</span>
+      <input type="date" id="orderConfirmedOn" onchange="onOrderConfirmedInput()" style="width:auto;padding:4px 8px;font-size:12px;">
+      <button class="btn btn-ghost" id="btnConfirmCustomer" onclick="printOrderConfirmation(false)">🖨 Tilausvahvistus (asiakkaalle)</button>
+      <button class="btn btn-ghost" id="btnConfirmOwn" onclick="printOrderConfirmation(true)">🖨 Tilausvahvistus (oma)</button>
+    </div>
+    <div id="myymalaNotice" style="display:none;flex-basis:100%;font-size:12px;color:var(--warn);">🏪 Tämä on myymälän ostos, ei tarjous. Se tulostuu kuittina, eikä siihen voi liittää sovittuja asioita tai tilausvahvistusta.</div>
     <div style="display:flex;align-items:center;gap:6px;margin-left:4px;">
       <input type="checkbox" id="showPrices" checked style="width:auto;cursor:pointer;">
       <label for="showPrices" style="font-size:11px;color:var(--text-dim);font-family:'IBM Plex Mono',monospace;cursor:pointer;">Näytä rivihinnat tulosteessa</label>
@@ -886,6 +926,8 @@ function enterTemplateMode(name) {
   document.getElementById('milestonesPanel').classList.remove('show');
   document.getElementById('btnPakkauslista').style.display = 'none';
   document.getElementById('btnPrintQuote').style.display = 'none';
+  document.getElementById('agreedBtn').style.display = 'none'; // sovitut asiat eivät kuulu malliin
+  updateOrderConfirmBar();
   document.getElementById('rowDiscountPercent').style.display = 'none';
   document.getElementById('rowExtraDiscount').style.display = 'none';
   document.getElementById('extraDiscountPanel').classList.remove('show');
@@ -946,7 +988,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     await loadQuote(openId);
   } else if (copyId) {
     const keepPrices = params.get('keepPrices') === '1';
-    await copyQuoteFrom(copyId, keepPrices);
+    await copyQuoteFrom(copyId, keepPrices, params.get('sovitut') === '1');
     // copyQuoteFrom() ei koskaan aseta asiakasta — jos kutsuja tiesi sen valmiiksi (esim.
     // asiakkaat.html:n "⧉ Kopioi uudeksi tilaukseksi samalle asiakkaalle" -nappi), asetetaan
     // se tässä kopion päälle. Ei ristiriitaa, koska kumpikaan kohta ei kirjoita samaan kenttään.
@@ -1076,18 +1118,26 @@ function askKeepPrices(opts) {
         <h2>${opts.title}</h2>
         <button type="button" class="btn btn-primary" data-choice="keep" style="text-align:left;white-space:normal;padding:10px 14px;">
           <div>${opts.keepLabel}</div>
-          <div style="font-size:11px;font-weight:400;opacity:0.9;margin-top:3px;letter-spacing:0;">${opts.keepHint}</div>
+          ${opts.keepHint ? `<div style="font-size:11px;font-weight:400;opacity:0.9;margin-top:3px;letter-spacing:0;">${opts.keepHint}</div>` : ''}
         </button>
         <button type="button" class="btn btn-ghost" data-choice="fresh" style="text-align:left;white-space:normal;padding:10px 14px;">
           <div>${opts.freshLabel}</div>
-          <div style="font-size:11px;font-weight:400;margin-top:3px;letter-spacing:0;">${opts.freshHint}</div>
+          ${opts.freshHint ? `<div style="font-size:11px;font-weight:400;margin-top:3px;letter-spacing:0;">${opts.freshHint}</div>` : ''}
         </button>
+        ${opts.checkboxLabel ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);cursor:pointer;"><input type="checkbox" data-askcheck style="width:auto;"> ${opts.checkboxLabel}</label>` : ''}
         <div class="modal-actions">
           <button type="button" class="btn btn-ghost btn-sm" data-choice="">Peruuta</button>
         </div>
       </div>`;
     const onKey = e => { if (e.key === 'Escape') done(null); };
-    const done = v => { document.removeEventListener('keydown', onKey); ov.remove(); resolve(v); };
+    // Valinnainen valintaruutu (opts.checkboxLabel): silloin vastaus on {choice, checked}, muuten pelkkä merkkijono.
+    const done = v => {
+      document.removeEventListener('keydown', onKey);
+      const cb = ov.querySelector('[data-askcheck]');
+      const checked = !!(cb && cb.checked);
+      ov.remove();
+      resolve(opts.checkboxLabel && v ? { choice: v, checked } : v);
+    };
     ov.addEventListener('click', e => {
       if (e.target === ov) return done(null);
       const b = e.target.closest('[data-choice]');
@@ -1271,6 +1321,258 @@ function onInternalNoteInput() {
   const val = document.getElementById('internalNote').value;
   document.getElementById('noteToggleBtn').classList.toggle('has-note', !!val.trim());
   autoSave();
+}
+
+// =============================================
+// SOVITUT ASIAT (17.12.2026) — asiakkaan kanssa sovitut asiat (quotes.agreed_items, jsonb-taulukko
+// [{h, out, rows:[teksti,…]}]). Voivat tulostua tarjoukselle ("Tarjouksen sisältö") ja
+// tilausvahvistukselle. Eri asia kuin 🔒 Sisäinen huomio, joka ei koskaan mene asiakkaalle.
+// Tila: agreedItems. Modaali piirretään uudelleen vain rakenteellisissa muutoksissa (lisäys,
+// poisto, siirto), ei kirjoitettaessa — niin kohdistin ei katoa.
+// =============================================
+const AGREED_DEFAULT_HEADINGS = ['Toimitukseen kuuluu', 'Toimitukseen ei kuulu'];
+let agreedItems = [];
+let agreedPending = false;   // muutoksia, joita ei ole vielä lähetetty kantaan (modaalin sulkeminen tallentaa heti)
+let agreedRev = 0;
+
+// Siivoaa kannasta ladatun (mahdollisesti virheellisen) datan tilaksi
+function normalizeAgreed(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  raw.forEach(g => {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return;
+    out.push({
+      h: typeof g.h === 'string' ? g.h : '',
+      out: g.out === true,
+      rows: (Array.isArray(g.rows) ? g.rows : []).filter(x => typeof x === 'string')
+    });
+  });
+  return out;
+}
+
+// Tallennettava muoto: trimmatut tekstit, tyhjät rivit pois, ryhmät joilla ei otsikkoa eikä rivejä pois.
+// Jos mitään riviä ei ole ja otsikot ovat vain koskemattomat oletusotsikot (tai ei mitään) → null.
+function cleanAgreedItems() {
+  const res = [];
+  (Array.isArray(agreedItems) ? agreedItems : []).forEach(g => {
+    if (!g || typeof g !== 'object') return;
+    const h = typeof g.h === 'string' ? g.h.trim() : '';
+    const rows = (Array.isArray(g.rows) ? g.rows : []).filter(x => typeof x === 'string').map(x => x.trim()).filter(Boolean);
+    if (!h && !rows.length) return;
+    res.push({ h, out: g.out === true, rows });
+  });
+  if (!res.length) return null;
+  if (!res.some(g => g.rows.length) && res.every(g => AGREED_DEFAULT_HEADINGS.includes(g.h))) return null;
+  return res;
+}
+
+function agreedRowCount() {
+  let n = 0;
+  (Array.isArray(agreedItems) ? agreedItems : []).forEach(g => {
+    (g && Array.isArray(g.rows) ? g.rows : []).forEach(r => { if (typeof r === 'string' && r.trim()) n++; });
+  });
+  return n;
+}
+function hasAgreedRows() { return agreedRowCount() > 0; }
+
+function updateAgreedBtn() {
+  const n = agreedRowCount();
+  const b = document.getElementById('agreedBtn');
+  b.textContent = n > 0 ? `🤝 Sovitut asiat (${n})` : '🤝 Sovitut asiat';
+  b.classList.toggle('has-agreed', n > 0);
+}
+
+function agreedChanged() {
+  agreedPending = true; agreedRev++;
+  updateAgreedBtn();
+  autoSave();
+}
+
+function agreedModalIsOpen() { return document.getElementById('agreedModal').classList.contains('open'); }
+
+function openAgreedModal() {
+  if (!agreedItems.length) {
+    // Uusi/tyhjä lista: kaksi valmista ryhmää. Pelkkä avaus+sulku ei tallenna mitään (cleanAgreedItems → null).
+    agreedItems = [
+      { h: AGREED_DEFAULT_HEADINGS[0], out: false, rows: [''] },
+      { h: AGREED_DEFAULT_HEADINGS[1], out: true, rows: [''] }
+    ];
+  }
+  renderAgreedModal();
+  document.getElementById('agreedModal').classList.add('open');
+}
+
+function closeAgreedModal() {
+  if (!agreedModalIsOpen()) return;
+  document.getElementById('agreedModal').classList.remove('open');
+  if (agreedPending) {          // ei jäädä odottamaan autosave-debouncea
+    clearTimeout(_autoSaveTimer);
+    saveDraft();
+  }
+}
+
+function agreedFocus(gi, ri) {   // ri = -1: ryhmän otsikko
+  const e = document.querySelector(`#agreedGroups [data-g="${gi}"][data-r="${ri}"]`);
+  if (e) { e.focus(); const l = e.value ? e.value.length : 0; try { e.setSelectionRange(l, l); } catch(x) {} }
+}
+
+function agreedMove(arr, i, d) {
+  const j = i + d;
+  if (j < 0 || j >= arr.length) return false;
+  const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  return true;
+}
+
+function renderAgreedModal(focus) {
+  const box = document.getElementById('agreedGroups');
+  box.textContent = '';
+  const mk = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+  const btn = (txt, title, fn, disabled, cls) => {
+    const b = mk('button', 'ag-btn' + (cls ? ' ' + cls : '')); b.type = 'button';
+    b.textContent = txt; b.title = title; b.disabled = !!disabled;
+    b.addEventListener('click', fn); return b;
+  };
+  const struct = f => { renderAgreedModal(f); agreedChanged(); };
+
+  agreedItems.forEach((g, gi) => {
+    const gd = mk('div', 'ag-group');
+    // Otsikkorivi
+    const head = mk('div', 'ag-line ag-head');
+    const hi = mk('input'); hi.type = 'text'; hi.placeholder = 'Otsikko'; hi.value = g.h || '';
+    hi.dataset.g = gi; hi.dataset.r = -1;
+    hi.addEventListener('input', () => { g.h = hi.value; agreedChanged(); });
+    hi.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      if (!g.rows.length) { g.rows.push(''); renderAgreedModal({ g: gi, r: 0 }); agreedChanged(); }
+      else agreedFocus(gi, 0);
+    });
+    head.append(hi,
+      btn('↑', 'Siirrä ryhmä ylös', () => { if (agreedMove(agreedItems, gi, -1)) struct({ g: gi - 1, r: -1 }); }, gi === 0),
+      btn('↓', 'Siirrä ryhmä alas', () => { if (agreedMove(agreedItems, gi, 1)) struct({ g: gi + 1, r: -1 }); }, gi === agreedItems.length - 1),
+      btn('✕', 'Poista ryhmä', () => {
+        if (g.rows.some(r => typeof r === 'string' && r.trim()) && !confirm('Poistetaanko ryhmä ja sen rivit?')) return;
+        agreedItems.splice(gi, 1);
+        struct(agreedItems.length ? { g: Math.min(gi, agreedItems.length - 1), r: -1 } : null);
+      }, false, 'del'));
+    gd.appendChild(head);
+    // Ei kuulu toimitukseen
+    const ol = mk('label', 'ag-out');
+    const oc = mk('input'); oc.type = 'checkbox'; oc.checked = g.out === true;
+    oc.addEventListener('change', () => { g.out = oc.checked; agreedChanged(); });
+    ol.append(oc, document.createTextNode('Ei kuulu toimitukseen'));
+    gd.appendChild(ol);
+    // Rivit
+    const rowsBox = mk('div', 'ag-rows');
+    g.rows.forEach((txt, ri) => {
+      const line = mk('div', 'ag-line');
+      const ri_ = mk('input'); ri_.type = 'text'; ri_.value = typeof txt === 'string' ? txt : '';
+      ri_.dataset.g = gi; ri_.dataset.r = ri;
+      ri_.addEventListener('input', () => { g.rows[ri] = ri_.value; agreedChanged(); });
+      ri_.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        g.rows.splice(ri + 1, 0, '');
+        renderAgreedModal({ g: gi, r: ri + 1 }); agreedChanged();
+      });
+      ri_.addEventListener('paste', e => {
+        const text = (e.clipboardData || window.clipboardData).getData('text');
+        if (!/[\r\n]/.test(text)) return;   // yksirivinen liitto toimii normaalisti
+        e.preventDefault();
+        const lines = text.split(/\r?\n/).map(l => l.replace(/^\s*[-•]\s+/, '').trim()).filter(Boolean);
+        if (!lines.length) return;
+        const v = ri_.value, a = ri_.selectionStart, b = ri_.selectionEnd;
+        const before = v.slice(0, a), after = v.slice(b);
+        const newRows = lines.slice();
+        newRows[0] = before + newRows[0];
+        newRows[newRows.length - 1] += after;
+        g.rows.splice(ri, 1, ...newRows);
+        renderAgreedModal({ g: gi, r: ri + newRows.length - 1 }); agreedChanged();
+      });
+      line.append(ri_,
+        btn('↑', 'Siirrä rivi ylös', () => { if (agreedMove(g.rows, ri, -1)) struct({ g: gi, r: ri - 1 }); }, ri === 0),
+        btn('↓', 'Siirrä rivi alas', () => { if (agreedMove(g.rows, ri, 1)) struct({ g: gi, r: ri + 1 }); }, ri === g.rows.length - 1),
+        btn('✕', 'Poista rivi', () => {
+          g.rows.splice(ri, 1);
+          struct({ g: gi, r: g.rows.length ? Math.min(ri, g.rows.length - 1) : -1 });
+        }, false, 'del'));
+      rowsBox.appendChild(line);
+    });
+    gd.appendChild(rowsBox);
+    const add = mk('button', 'btn btn-ghost btn-xs ag-add'); add.type = 'button'; add.textContent = '+ Lisää rivi';
+    add.addEventListener('click', () => { g.rows.push(''); struct({ g: gi, r: g.rows.length - 1 }); });
+    gd.appendChild(add);
+    box.appendChild(gd);
+  });
+  if (focus) agreedFocus(focus.g, focus.r);
+}
+
+(function initAgreedModal() {
+  const ov = document.getElementById('agreedModal');
+  document.getElementById('agreedClose').addEventListener('click', closeAgreedModal);
+  document.getElementById('agreedAddGroup').addEventListener('click', () => {
+    agreedItems.push({ h: '', out: false, rows: [''] });
+    renderAgreedModal({ g: agreedItems.length - 1, r: -1 }); agreedChanged();
+  });
+  // Tekstin valinnan veto modaalin sisältä taustalle ei saa sulkea modaalia: seurataan mihin painallus alkoi
+  let downOnOv = false;
+  ov.addEventListener('mousedown', e => { downOnOv = e.target === ov; });
+  ov.addEventListener('click', e => { if (e.target === ov && downOnOv) closeAgreedModal(); downOnOv = false; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && agreedModalIsOpen()) closeAgreedModal(); });
+})();
+
+// =============================================
+// TILAUSVAHVISTUS (17.12.2026) — päivämääräkenttä + tulostuspainikkeet (Tilattu/Valmis)
+// order_confirmed_on: kannan triggeri asettaa päivän kun status siirtyy Tilattu/Valmis. Kenttä
+// lähetetään kantaan VAIN jos käyttäjä on muokannut sitä (orderConfirmedDirty) — muuten vanhentunut
+// autosave pyyhkisi triggerin asettaman päivän.
+// =============================================
+let orderConfirmedDirty = false;
+
+// Myymälän ostos (sale_type='myymala') aukeaa listalta tällä samalla lomakkeella, mutta tulostuu aina kuittina
+// (tai myymälän vahvistuksena). Sovitut asiat ja tilausvahvistus eivät koske sitä → piilotetaan, ettei niitä
+// tarjota turhaan (Tomin testi 17.12.2026). Jo kirjatut asiat säilyvät tallennuksissa.
+let isMyymalaSale = false;
+
+function applySaleType(q) {
+  isMyymalaSale = q.sale_type === 'myymala';
+  if (!isMyymalaSale) return;
+  document.getElementById('agreedBtn').style.display = 'none';
+  document.getElementById('myymalaNotice').style.display = 'block';
+  document.getElementById('btnPrintQuote').textContent = q.requires_invoice ? '🖨 Tulosta vahvistus (myymälä)' : '🖨 Tulosta kuitti';
+}
+
+function updateOrderConfirmBar() {
+  document.getElementById('orderConfirmBar').style.display =
+    (!isTemplateMode && !isMyymalaSale && ['ORDERED','COMPLETED'].includes(currentStatus)) ? 'flex' : 'none';
+}
+
+function onOrderConfirmedInput() {
+  orderConfirmedDirty = true;
+  autoSave();
+}
+
+// Avaa ikkunan heti (ponnahdusikkunaesto), tallentaa lomakkeen ja ohjaa ikkunan tulostussivulle.
+// Jos tallennus epäonnistuu, ikkuna suljetaan eikä tulosteta (tuloste lukee datan kannasta).
+async function openPrintAfterSave(urlFn) {
+  const w = window.open('', '_blank');
+  clearTimeout(_autoSaveTimer);
+  let ok = false;
+  try { ok = await saveDraft(); } catch(e) { ok = false; }
+  if (!ok) {
+    if (w) w.close();
+    alert('Ei tulostettu, koska tallennus epäonnistui.');
+    return;
+  }
+  const url = urlFn();
+  if (w) w.location.href = url;
+  else if (!window.open(url, '_blank')) alert('Selain esti tulostusikkunan. Salli ponnahdusikkunat tälle sivulle ja yritä uudelleen.');
+}
+
+async function printOrderConfirmation(own) {
+  if (!currentQuoteId) { alert('Tallenna tarjous ensin.'); return; }
+  if (!hasAgreedRows() && !confirm('Sovittuja asioita ei ole kirjattu. Tulostetaanko tilausvahvistus silti?')) return;
+  await openPrintAfterSave(() => `print_quote.html?id=${currentQuoteId}&doc=tilaus${own ? '&oma=1' : ''}`);
 }
 
 function mondayOfWeek(year, week) {
@@ -2685,26 +2987,57 @@ function buildQuoteData(status) {
     total_net: Math.round(noTax * scale * 100) / 100,
     total_vat: Math.round(vat * scale * 100) / 100,
     total_gross: Math.round(grossStage1 * scale * 100) / 100,
+    // Sovitut asiat: oikea JSON-taulukko (ei JSON.stringify), mallilla aina null
+    agreed_items: isTemplateMode ? null : cleanAgreedItems(),
+    // Vahvistuspäivä vain jos käyttäjä on muokannut kenttää; muuten avainta ei lähetetä lainkaan
+    // (undefined → JSON.stringify jättää pois), ettei vanhentunut autosave pyyhi triggerin asettamaa päivää.
+    // Käsin tyhjennetty kenttä lähettää null.
+    order_confirmed_on: orderConfirmedDirty ? (document.getElementById('orderConfirmedOn').value || null) : undefined,
   };
 }
 
+// Uuden tarjouksen luonti on "single-flight": kun POST on kesken, muut saveDraft()-kutsut odottavat
+// sen valmistumista ja tekevät sitten PATCHin luotuun riviin (data rakennetaan odotuksen JÄLKEEN).
+// Muuten kaksi nopeaa näppäinpainallusta ennen ensimmäisen POSTin paluuta loisi kaksi tarjousta.
+let _createPromise = null;
+
+// Palauttaa true = tallennus onnistui, false = epäonnistui. sbPost/sbPatch palauttavat HTTP-virheessä
+// virheobjektin (ei heitä), joten vain ei-tyhjä taulukko on onnistunut tallennus.
 async function saveDraft() {
   const el = document.getElementById('saveStatus');
   el.className = 'saving'; el.textContent = 'Tallennetaan...';
+  while (_createPromise) { try { await _createPromise; } catch(e) {} }
   try {
     const data = buildQuoteData(currentStatus);
+    const dateEl = document.getElementById('orderConfirmedOn');
+    const dateSent = 'order_confirmed_on' in data && data.order_confirmed_on !== undefined;
+    const dateAtBuild = dateEl.value, revAtBuild = agreedRev;
     let result;
     if (currentQuoteId) {
       result = await sbPatch('quotes', currentQuoteId, data);
     } else {
-      result = await sbPost('quotes', data);
-      if (result && result[0]) currentQuoteId = result[0].id;
+      const creating = (async () => {
+        try {
+          const r = await sbPost('quotes', data);
+          if (Array.isArray(r) && r[0] && r[0].id) currentQuoteId = r[0].id;
+          return r;
+        } finally { _createPromise = null; }
+      })();
+      _createPromise = creating;
+      result = await creating;
     }
+    if (!Array.isArray(result) || !result.length) throw new Error('save failed');
     el.className = 'saving ok'; el.textContent = '✓ Tallennettu';
     setTimeout(() => { if (el.textContent === '✓ Tallennettu') el.textContent = ''; }, 2500);
+    if (agreedRev === revAtBuild) agreedPending = false;
+    // Päivämäärä-dirty nollataan vasta onnistuneen tallennuksen jälkeen ja vain jos kenttä ei muuttunut tallennuksen aikana
+    if (dateSent && dateEl.value === dateAtBuild) orderConfirmedDirty = false;
+    if (!orderConfirmedDirty && result[0].order_confirmed_on !== undefined) dateEl.value = (result[0].order_confirmed_on || '').slice(0, 10);
     if (isTemplateMode) clearTemplateUnsaved();
+    return true;
   } catch(e) {
     el.className = 'saving err'; el.textContent = 'Virhe tallennuksessa';
+    return false;
   }
 }
 
@@ -2833,6 +3166,8 @@ async function confirmSaveAsTemplate() {
                                   // käyttäjä valitsee pohjan itse kun malli otetaan käyttöön
   data.source_template_name = null; // malli itse ei ole tehty mistään toisesta mallista
   data.print_template_name = false;
+  data.agreed_items = null;        // sovitut asiat ja vahvistuspäivä koskevat vain tätä tilausta, eivät mallia
+  data.order_confirmed_on = null;
   data.is_template = true;
   data.status = 'DRAFT';
   data.template_name = name;
@@ -2900,8 +3235,15 @@ async function changeStatus(newStatus) {
   currentStatusChangedAt = new Date().toISOString();
   updateStatusBadge();
   document.getElementById('prodStatus').style.display = ['ORDERED','COMPLETED'].includes(newStatus) ? 'flex' : 'none';
+  updateOrderConfirmBar();
   if (currentQuoteId) {
-    try { await sbPatch('quotes', currentQuoteId, { status: newStatus, status_changed_at: currentStatusChangedAt }); } catch(e) {}
+    try {
+      const r = await sbPatch('quotes', currentQuoteId, { status: newStatus, status_changed_at: currentStatusChangedAt });
+      // Kannan triggeri asettaa vahvistuspäivän → näytetään se (ellei käyttäjä ole juuri muokannut kenttää)
+      if (Array.isArray(r) && r[0] && r[0].order_confirmed_on !== undefined && !orderConfirmedDirty) {
+        document.getElementById('orderConfirmedOn').value = (r[0].order_confirmed_on || '').slice(0, 10);
+      }
+    } catch(e) {}
   } else {
     autoSave(); // uusi, ei vielä tallennettu tarjous — luo tietue heti, status mukana (status_changed_at = DB:n oletus now())
   }
@@ -2931,6 +3273,11 @@ async function loadQuote(id) {
   document.getElementById('internalNote').value = q.internal_note || '';
   document.getElementById('noteToggleBtn').classList.toggle('has-note', !!q.internal_note);
   if (q.internal_note) document.getElementById('internalNotePanel').classList.add('show');
+  agreedItems = normalizeAgreed(q.agreed_items);
+  updateAgreedBtn();
+  applySaleType(q);
+  orderConfirmedDirty = false;
+  document.getElementById('orderConfirmedOn').value = (q.order_confirmed_on || '').slice(0, 10);
   document.getElementById('defaultText').value = q.footer_text || '';
   syncTextTemplateSelect();
   document.getElementById('adjAmount').value = q.discount_amount || 0;
@@ -2985,9 +3332,10 @@ async function loadQuote(id) {
   }
   renderSections();
   updateStatusBadge();
+  updateOrderConfirmBar();
 }
 
-async function copyQuoteFrom(id, keepPrices) {
+async function copyQuoteFrom(id, keepPrices, withAgreed) {
   const data = await sbGet('quotes', `?id=eq.${id}&select=*`);
   const q = Array.isArray(data) ? data[0] : null;
   if (!q) return;
@@ -2996,6 +3344,9 @@ async function copyQuoteFrom(id, keepPrices) {
   document.getElementById('internalNote').value = q.internal_note || '';
   document.getElementById('noteToggleBtn').classList.toggle('has-note', !!q.internal_note);
   if (q.internal_note) document.getElementById('internalNotePanel').classList.add('show');
+  // Sovitut asiat kopioituvat vain valinnalla (&sovitut=1); vahvistuspäivää ei koskaan kopioida
+  agreedItems = withAgreed ? normalizeAgreed(q.agreed_items) : [];
+  updateAgreedBtn();
   document.getElementById('defaultText').value = q.footer_text || '';
   syncTextTemplateSelect();
   // Pyöristys/alennus-€ säilytetään VAIN kun hinnat säilytetään sellaisenaan (keepPrices) —
@@ -3054,15 +3405,19 @@ async function copyQuoteFrom(id, keepPrices) {
 
 async function copyQuote() {
   if (!currentQuoteId) { alert('Tallenna tarjous ensin.'); return; }
-  const choice = await askKeepPrices({
+  const offerAgreed = hasAgreedRows();   // valintaruutu vain jos sovittuja asioita on
+  const ans = await askKeepPrices({
     title: 'Kopioidaanko hinnat ja alennukset?',
     keepLabel: 'Säilytä hinnat ja alennukset',
     keepHint: 'Rivien hinnat, rivikohtaiset alennukset, alennus-%, pyöristys ja lisäalennus kopioituvat sellaisenaan.',
     freshLabel: 'Hae uudet hinnat hinnastosta',
-    freshHint: 'Hinnat haetaan hinnastosta. Rivikohtaiset alennukset, alennus-%, pyöristys ja lisäalennus nollataan.'
+    freshHint: 'Hinnat haetaan hinnastosta. Rivikohtaiset alennukset, alennus-%, pyöristys ja lisäalennus nollataan.',
+    checkboxLabel: offerAgreed ? 'Kopioi myös sovitut asiat' : null
   });
-  if (!choice) return; // Peruuta = ei kopioida mitään
-  window.open(`tarjous.html?copy=${currentQuoteId}&keepPrices=${choice==='keep'?'1':'0'}`, '_blank');
+  if (!ans) return; // Peruuta = ei kopioida mitään
+  const choice = offerAgreed ? ans.choice : ans;
+  const withAgreed = offerAgreed && ans.checked;
+  window.open(`tarjous.html?copy=${currentQuoteId}&keepPrices=${choice==='keep'?'1':'0'}${withAgreed ? '&sovitut=1' : ''}`, '_blank');
 }
 
 function updateStatusBadge() {
@@ -3108,11 +3463,20 @@ function checkStaleStatus() {
 // =============================================
 // TULOSTUS
 // =============================================
-function printQuote() {
+async function printQuote() {
   if (!currentQuoteId) { alert('Tallenna tarjous ensin.'); return; }
   const showPrices = document.getElementById('showPrices').checked ? '1' : '0';
   const showTpl = (currentSourceTemplateName && document.getElementById('printTplName').checked) ? '1' : '0';
-  window.open(`print_quote.html?id=${currentQuoteId}&prices=${showPrices}&tpl=${showTpl}`, '_blank');
+  const url = `print_quote.html?id=${currentQuoteId}&prices=${showPrices}&tpl=${showTpl}`;
+  if (isMyymalaSale || !hasAgreedRows()) { window.open(url, '_blank'); return; }   // ei sovittuja asioita → entinen toiminta sellaisenaan
+  const choice = await askKeepPrices({
+    title: 'Laitetaanko sovitut asiat mukaan?',
+    keepLabel: 'Kyllä',
+    freshLabel: 'Ei'
+  });
+  if (!choice) return; // Peruuta/Esc = ei tehdä mitään
+  if (choice === 'fresh') { window.open(url, '_blank'); return; }
+  await openPrintAfterSave(() => url + '&sovitut=1');
 }
 
 // printSupply() poistettu 2026-07 — tarvikelista tehdään aina pakkauslista.html:n kautta (ks. openPackingPage),
