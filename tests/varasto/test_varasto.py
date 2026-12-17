@@ -1,10 +1,10 @@
 # varasto.html:n selaintestit — kirjausten tapahtumapäivä (migraatio v5, 11.12.2026). Playwright + mock-Supabase.
 # Ajo repon juuresta:  python3 tests/varasto/test_varasto.py
 # Ei koske oikeaan kantaan. (Vaihe 27:n laajemmat varasto.html-testit eivät jääneet talteen — tämä on alku.)
-import sys, pathlib, json, datetime
+import os, sys, pathlib, json, datetime
 from playwright.sync_api import sync_playwright
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parents[1] / 'orders'
+ROOT = pathlib.Path(os.environ.get('ORDERS_ROOT') or HERE.parents[1] / 'orders')  # ORDERS_ROOT=<vanha orders-kansio> = negatiivinen kontrolli
 OUT = HERE / 'out'; OUT.mkdir(exist_ok=True)
 MOCK = (HERE / 'mock-supabase.js').read_text(encoding='utf-8')
 TD = datetime.date.today().isoformat(); YD = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
@@ -116,6 +116,75 @@ with sync_playwright() as p:
     m = pg.evaluate("dbErrorMsg({ code: '23514', message: 'Hinnastoon linkitetyn nimikkeen nimi tulee hinnastosta' })")
     check('Kannan nimivirhe selkokielellä', m.startswith('Hinnastosta tuodun nimikkeen nimi tulee hinnastosta'), m)
     check('Ei JS-virheitä', not errs, errs)
+
+    # 8. Varastopaikan nimen korjaus paikkavalitsimesta (17.12.2026)
+    def new(width=1280, loc=True):
+        c = b.new_context(viewport={'width': width, 'height': 900}); q = c.new_page(); q.set_default_timeout(3000); q.route('**/*', route)
+        e = []; q.on('pageerror', lambda x: e.append(str(x)))
+        q.goto('http://t.local/orders/varasto.html'); q.wait_for_timeout(500)
+        q.evaluate("setTab('inv')")
+        if loc: q.select_option('#invLoc', I['L1']); q.wait_for_timeout(100)
+        return q, e
+    ren = lambda q, n0: [x for x in log(q)[n0:] if x.get('table') == 'stock_locations' and x.get('op') == 'update']
+    BOX = '#invLocBox '
+    def rename_tests():
+        q, e = new(loc=False)
+        check('Nimi: ei nappia kun paikkaa ei ole valittu', q.query_selector(BOX + '.locren') is not None and not q.is_visible(BOX + '.locren'))
+        q.select_option('#invLoc', I['L1']); q.wait_for_timeout(100)
+        check('Nimi: nappi näkyy kun paikka valittu', q.is_visible(BOX + '.locren'))
+        q.click(BOX + '.locren')
+        check('Nimi: kenttä esitäytetty, nappi "Tallenna nimi", selite', q.input_value(BOX + '.newloc input') == 'Hylly 1' and q.is_visible(BOX + 'button:has-text("Tallenna nimi")') and 'Nimi muuttuu kaikkialla' in q.inner_text('#invLocBox') and not q.is_visible(BOX + '.locren'), q.inner_text('#invLocBox'))
+        q.screenshot(path=str(OUT / 'nimi_auki.png'))
+        n0 = len(log(q)); q.press(BOX + '.newloc input', 'Escape')
+        check('Nimi: Esc peruu, ei kirjoitusta', not q.is_visible(BOX + '.newloc input') and not ren(q, n0) and q.input_value('#invLoc') == I['L1'])
+        q.click(BOX + '.locren'); n0 = len(log(q)); q.press(BOX + '.newloc input', 'Enter'); q.wait_for_timeout(150)
+        check('Nimi: muuttumaton nimi ei lähetä mitään', not ren(q, n0) and not q.is_visible(BOX + '.newloc input'))
+        q.click(BOX + '.locren'); q.fill(BOX + '.newloc input', '   '); n0 = len(log(q)); q.press(BOX + '.newloc input', 'Enter'); q.wait_for_timeout(150)
+        check('Nimi: tyhjä nimi estetään', not ren(q, n0) and 'Anna paikan nimi' in q.inner_text('#invLocBox'))
+        q.fill(BOX + '.newloc input', 'vanha HALLI'); q.press(BOX + '.newloc input', 'Enter'); q.wait_for_timeout(150)
+        check('Nimi: toisen paikan nimi estetään', not ren(q, n0) and 'on jo olemassa (poistettu käytöstä)' in q.inner_text('#invLocBox'), q.inner_text('#invLocBox'))
+        q.fill(BOX + '.newloc input', '  Hylly   yksi <b>x</b> '); n0 = len(log(q)); bal0 = q.evaluate('JSON.stringify(__DB.stock_balance_lines)')
+        q.press(BOX + '.newloc input', 'Enter'); q.wait_for_timeout(250); u = ren(q, n0); NEW = 'Hylly yksi <b>x</b>'
+        check('Nimi: lähetetään vain siistitty nimi, kerran', len(u) == 1 and u[0]['payload'] == {'name': NEW}, u)
+        check('Nimi: ei muita kirjoituksia, saldot ennallaan', not [x for x in log(q)[n0:] if x.get('rpc') or x.get('op') in ('insert', 'delete')] and q.evaluate('JSON.stringify(__DB.stock_balance_lines)') == bal0)
+        check('Nimi: sama paikka yhä valittuna uudella nimellä', q.input_value('#invLoc') == I['L1'] and q.eval_on_selector('#invLoc', 'e => e.selectedOptions[0].textContent') == NEW)
+        check('Nimi: otsikko ja ilmoitus päivittyvät', NEW in q.inner_text('#invHereTitle') and 'Paikan nimi korjattu' in q.inner_text('#toast'), q.inner_text('#invHereTitle'))
+        q.evaluate("setTab('items')"); check('Nimi: paikkalista päivittyy', NEW in q.inner_text('#locList') and 'Hylly 1' not in q.inner_text('#locList'))
+        q.evaluate("setTab('pieces')"); check('Nimi: kappaletavaran paikat päivittyvät', NEW in q.inner_text('#pieceList'))
+        q.evaluate("setTab('inv')")
+        # kirjainkoon korjaus + tuplaklikkaus
+        q.click(BOX + '.locren'); q.fill(BOX + '.newloc input', 'HYLLY YKSI <b>X</b>'); n0 = len(log(q))
+        q.evaluate("() => { const x = [...document.querySelectorAll('#invLocBox button')].find(y => y.textContent === 'Tallenna nimi'); x.click(); x.click(); }"); q.wait_for_timeout(200)
+        check('Nimi: kirjainkoon korjaus onnistuu, tuplaklikkaus = yksi tallennus', len(ren(q, n0)) == 1 and q.evaluate("__DB.stock_locations[0].name") == 'HYLLY YKSI <b>X</b>', ren(q, n0))
+        # kantavirheet: toinen käyttäjä ehti ottaa nimen; RLS
+        q.evaluate("__FAILERR = { code: '23505', message: 'violates unique constraint \"stock_locations_name_uq\"' }")
+        q.click(BOX + '.locren'); q.fill(BOX + '.newloc input', 'Toinen'); q.press(BOX + '.newloc input', 'Enter'); q.wait_for_timeout(200)
+        check('Nimi: kannan tuplavirhe selkokielellä, kenttä jää auki', 'Samanniminen varastopaikka' in q.inner_text('#invLocBox') and q.input_value(BOX + '.newloc input') == 'Toinen')
+        q.evaluate("__FAILERR = null"); q.press(BOX + '.newloc input', 'Escape')
+        # uusi paikka toimii yhä, myös kesken nimen korjauksen
+        q.click(BOX + '.locren'); q.select_option('#invLoc', '__new')
+        check('Uusi paikka: kenttä tyhjä ja "Lisää paikka" myös kesken korjauksen', q.input_value(BOX + '.newloc input') == '' and q.is_visible(BOX + 'button:has-text("Lisää paikka")') and 'Nimi muuttuu' not in q.inner_text('#invLocBox'))
+        q.fill(BOX + '.newloc input', 'Hylly 5'); n0 = len(log(q)); q.press(BOX + '.newloc input', 'Enter'); q.wait_for_timeout(200)
+        check('Uusi paikka: luo uuden eikä nimeä vanhaa', not ren(q, n0) and [x['payload'] for x in log(q)[n0:] if x.get('op') == 'insert'] == [[{'name': 'Hylly 5'}]] and q.eval_on_selector('#invLoc', 'e => e.selectedOptions[0].textContent') == 'Hylly 5')
+        # uusi nippu: korjaus kesken täytön ei hukkaa tietoja
+        q.evaluate("(a) => openNewLot(a)", {'itemId': I['I']['n200'], 'locId': I['L1']}); q.wait_for_timeout(100); q.fill('#nlNote', 'huomio'); q.click('.dialog .locren')
+        q.fill('.dialog .newloc input', 'Hylly 1'); q.press('.dialog .newloc input', 'Enter'); q.wait_for_timeout(200)
+        check('Uusi nippu: nimi korjattu, muut kentät säilyvät', q.input_value('#nlNote') == 'huomio' and q.input_value('#nlLoc') == I['L1'] and q.eval_on_selector('#nlLoc', 'e => e.selectedOptions[0].textContent') == 'Hylly 1')
+        q.click('.dialog .locren'); q.press('.dialog .newloc input', 'Escape')
+        check('Uusi nippu: Esc sulkee vain nimikentän', q.is_visible('#nlNote') and not q.is_visible('.dialog .newloc input'))
+        q.evaluate('closeModal()')
+        q.evaluate("(a) => openLotMove(a, { package_no: 'A1' })", I['LOT']); q.select_option('#mvLoc', I['L1'])
+        check('Nipun siirto: ei nimen korjausta', q.query_selector('#mvLoc') is not None and not q.is_visible('.dialog .locren'))
+        q.evaluate('closeModal()')
+        # Nimikkeet-välilehden nappi
+        q.evaluate("setTab('items')"); q.once('dialog', lambda d: d.accept('Hylly A')); n0 = len(log(q)); q.locator('#locList .tr', has_text='Hylly 1').get_by_role('button', name='Korjaa nimi').click(); q.wait_for_timeout(200)
+        check('Paikkalista: nimen korjaus', [x['payload'] for x in ren(q, n0)] == [{'name': 'Hylly A'}] and 'Hylly A' in q.inner_text('#locList'))
+        check('Nimi: ei JS-virheitä', not e, e)
+        m, e = new(390); m.click(BOX + '.locren'); m.screenshot(path=str(OUT / 'm_nimi_auki.png')); m.press(BOX + '.newloc input', 'Escape'); m.screenshot(path=str(OUT / 'm_nimi.png'))
+        r = m.locator(BOX + '.locren').bounding_box()
+        check('Mobiili: nappi mahtuu ruudulle, ei vaakavieritystä', r and r['x'] + r['width'] <= 390 and m.evaluate('document.documentElement.scrollWidth') <= 390 and not e, r)
+    try: rename_tests()
+    except Exception as ex: check('Nimen korjaus -testit loppuun asti', False, ex)
     b.close()
 
 ok = sum(1 for _, c in results if c)

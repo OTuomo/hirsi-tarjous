@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-12 10:30 — kelluvat siirtymänapit (↑↓ / ↑) -->
+<!-- Claude-versio: 2026-12-17 15:20 — varastopaikan nimen korjaus paikkavalitsimesta -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -390,6 +390,9 @@
   .stock-link:hover { text-decoration: underline; }
   .newloc { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
   .newloc input { flex: 1; min-width: 140px; }
+  .locpick { display: flex; gap: 6px; align-items: center; }
+  .locpick select { flex: 1 1 auto; min-width: 0; }
+  .locpick .btn { flex: none; white-space: nowrap; }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   @media (max-width: 640px) {
     .stock-panel { grid-template-columns: 1fr; }
@@ -1089,47 +1092,86 @@ async function createLocation(name) {
   return { id: data[0].id, created: true };
 }
 
-// Paikkavalitsin: select + "+ Uusi paikka…" (nimikenttä samaan kohtaan) — kuten varasto.html:n makeLocPicker
+// Paikan nimen korjaus. Kirjaukset ja saldot viittaavat paikan id:hen → vain nimi muuttuu.
+async function renameLocation(id, name) {
+  const n = String(name || '').trim().replace(/\s+/g, ' ');
+  if (n.length < 1 || n.length > 60) return { err: 'Anna paikan nimi (max 60 merkkiä).' };
+  const l = stockLocs.find((x) => x.id === id);
+  if (!l) return { err: 'Paikkaa ei löydy. Lataa sivu uudelleen.' };
+  if (n === l.name) return { changed: false };
+  const ex = stockLocs.find((x) => x.id !== id && x.name.trim().toLowerCase() === n.toLowerCase());
+  if (ex) return { err: 'Paikka "' + ex.name + '" on jo olemassa' + (ex.active ? '' : ' (poistettu käytöstä)') + ' — anna toinen nimi.' };
+  const { data, error } = await db.from('stock_locations').update({ name: n }).eq('id', id).select();
+  if (error) return { err: dbErrorMsg(error) };
+  if (!data || !data[0]) return { err: 'Nimeä ei tallennettu (oikeusongelma?). Kirjaudu ulos ja sisään.' };
+  l.name = data[0].name;
+  stockLocs.sort((a, b) => a.name.localeCompare(b.name, 'fi', { numeric: true }));
+  // Nimi näkyy myös ladatuissa saldoissa (Varasto-sarakkeen vihje, tuoteikkunan paikkarivit)
+  for (const b of stockBal.values()) for (const x of (Array.isArray(b.locations) ? b.locations : [])) if (x.location_id === id) x.location_name = l.name;
+  renderTable();
+  document.querySelectorAll('#stockSection .stock-row .loc').forEach(el => { if (el.dataset.loc === id) el.textContent = l.name; });
+  return { changed: true };
+}
+
+// Paikkavalitsin: select + "+ Uusi paikka…" ja "✎ Korjaa nimi" (nimikenttä samaan kohtaan) — kuten varasto.html:n makeLocPicker
 function makeLocPicker({ value, onchange: cb }) {
   let cur = value || '';
   const sel = h('select', { id: 'stLocSel' });
   const inp = h('input', { type: 'text', maxlength: '60', autocomplete: 'off', placeholder: 'esim. Kylmähalli – hylly 3', 'aria-label': 'Uuden paikan nimi' });
+  const btnRen = h('button', { type: 'button', class: 'btn btn-ghost btn-sm locren', title: 'Korjaa valitun paikan nimi' }, '✎ Korjaa nimi');
   const btnOk = h('button', { type: 'button', class: 'btn btn-primary btn-sm' }, 'Lisää paikka');
   const btnNo = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'Peruuta');
   const msg = h('div', { class: 'stock-err', style: 'display:none', role: 'alert' });
+  const note = h('div', { class: 'stock-note', style: 'display:none;margin-top:6px' }, 'Nimi muuttuu kaikkialla, missä tämä paikka näkyy. Määrät eivät muutu. Jos tarkoitat eri paikkaa, peruuta ja valitse "+ Uusi paikka…".');
+  let mode = ''; // '' | 'new' | 'rename' = mitä nimikentällä tehdään
+  const showRen = () => { btnRen.style.display = cur && !mode ? '' : 'none'; };
   const box = h('div', { class: 'newloc', style: 'display:none' }, inp, btnOk, btnNo);
   function build() {
     const shown = stockLocs.filter(l => l.active || l.id === cur);
     sel.replaceChildren(h('option', { value: '' }, '— ei paikkaa —'), ...shown.map(l => h('option', { value: l.id }, l.name + (l.active ? '' : ' (ei käytössä)'))), h('option', { value: '__new' }, '+ Uusi paikka…'));
     if (!shown.some(l => l.id === cur)) cur = '';
     sel.value = cur;
+    showRen();
   }
-  const closeNew = () => { box.style.display = 'none'; msg.style.display = 'none'; inp.value = ''; };
+  const closeNew = () => { mode = ''; box.style.display = 'none'; note.style.display = 'none'; msg.style.display = 'none'; inp.value = ''; showRen(); };
+  function openName(m) {
+    mode = m;
+    const ren = m === 'rename', l = ren ? stockLocs.find((x) => x.id === cur) : null;
+    inp.value = l ? l.name : '';
+    inp.setAttribute('aria-label', ren ? 'Paikan korjattu nimi' : 'Uuden paikan nimi');
+    btnOk.textContent = ren ? 'Tallenna nimi' : 'Lisää paikka';
+    note.style.display = ren ? '' : 'none'; msg.style.display = 'none';
+    box.style.display = 'flex'; showRen(); inp.focus(); if (ren) inp.select();
+  }
+  btnRen.addEventListener('click', () => openName('rename'));
   sel.addEventListener('change', () => {
-    if (sel.value === '__new') { box.style.display = 'flex'; inp.focus(); return; }
-    closeNew(); cur = sel.value; if (cb) cb(cur);
+    if (sel.value === '__new') { openName('new'); return; }
+    closeNew(); cur = sel.value; showRen(); if (cb) cb(cur);
   });
   let busy = false;
-  async function addNew() {
-    if (busy) return;
+  async function saveName() {
+    if (busy || !mode) return;
+    const ren = mode === 'rename';
     busy = true; btnOk.disabled = true; msg.style.display = 'none';
     try {
-      const r = await createLocation(inp.value);
+      const r = ren ? await renameLocation(cur, inp.value) : await createLocation(inp.value);
       if (r.err) { msg.textContent = r.err; msg.style.display = 'block'; return; }
-      cur = r.id; closeNew(); build();
+      if (!ren) cur = r.id;
+      closeNew(); build();
       if (r.created) showToast('Paikka lisätty', 'success');
+      if (r.changed) showToast('Paikan nimi korjattu', 'success');
       if (cb) cb(cur);
-    } catch (e) { console.error(e); msg.textContent = 'Paikan lisäys epäonnistui. Yritä uudelleen.'; msg.style.display = 'block'; }
+    } catch (e) { console.error(e); msg.textContent = ren ? 'Nimen tallennus epäonnistui. Yritä uudelleen.' : 'Paikan lisäys epäonnistui. Yritä uudelleen.'; msg.style.display = 'block'; }
     finally { busy = false; btnOk.disabled = false; }
   }
-  btnOk.addEventListener('click', addNew);
+  btnOk.addEventListener('click', saveName);
   inp.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); addNew(); }
+    if (e.key === 'Enter') { e.preventDefault(); saveName(); }
     else if (e.key === 'Escape') { e.stopPropagation(); closeNew(); build(); }
   });
   btnNo.addEventListener('click', () => { closeNew(); build(); });
   build();
-  return { el: h('div', null, sel, box, msg), get value() { return cur; } };
+  return { el: h('div', null, h('div', { class: 'locpick' }, sel, btnRen), box, note, msg), get value() { return cur; } };
 }
 
 const STOCK_REASONS = {
@@ -1161,7 +1203,7 @@ function renderStockSection() {
   if (!p) return wrap(h('div', { class: 'stock-head' }, title), h('div', { class: 'stock-note' }, 'Tallenna tuote ensin — ikkuna jää auki ja voit lisätä tuotteen varastoon heti tallennuksen jälkeen.'));
 
   const rows = s.locs.map(l => h('div', { class: 'stock-row' + (l.location_id ? '' : ' noloc') },
-    h('span', { class: 'loc' }, locName(l)),
+    h('span', { class: 'loc', 'data-loc': l.location_id || '' }, locName(l)),
     h('span', { class: 'qty' }, s.kind === 'length_piece' ? fint.format(nnum(l.qty)) + ' kpl · ' + fjm.format(nnum(l.jm)) + ' jm' : fint.format(nnum(l.qty)) + ' ' + s.unit),
     s.kind === 'piece' && s.item.active !== false
       ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { stockPanel = { type: 'edit', loc: l.location_id || '' }; renderStockSection(); } }, 'Muuta')

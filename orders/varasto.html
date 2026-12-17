@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-12 10:30 — kelluvat siirtymänapit (↑↓ / ↑) -->
+<!-- Claude-versio: 2026-12-17 15:20 — varastopaikan nimen korjaus paikkavalitsimesta -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -107,6 +107,9 @@
   .locs { font-size:12px; color:var(--text-mid); margin-top:2px; }
   .newloc { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
   .newloc input { flex:1 1 200px; }
+  .locpick { display:flex; gap:8px; align-items:center; }
+  .locpick select { flex:1 1 auto; min-width:0; }
+  .locpick .btn { flex:none; white-space:nowrap; min-height:44px; }
   .invcount { display:flex; gap:8px; align-items:center; justify-content:flex-end; }
   .invcount input { width:110px; text-align:right; font-family:'IBM Plex Mono',monospace; font-size:16px; }
   .tr.flash { background:#dcfce7; transition:background 1.5s; }
@@ -277,7 +280,7 @@
       <div class="row" style="align-items:flex-start">
         <div class="field" style="flex:1 1 320px;max-width:520px"><label class="label" for="invLoc">1. Varastopaikka jota lasket</label><div id="invLocBox"></div></div>
         <div class="field" style="flex:0 1 200px"><label class="label" for="invDay">Laskentapäivä</label><input type="date" id="invDay" min="2020-01-01" style="max-width:200px"></div>
-        <div class="hint" style="flex:1 1 240px;align-self:center">Uuden paikan saat valikon kohdasta "+ Uusi paikka…". Valittu paikka muistetaan tässä selaimessa. Paikka ei ole pakollinen ("ei paikkaa"). Laskentapäivä on tänään, ellet vaihda sitä.</div>
+        <div class="hint" style="flex:1 1 240px;align-self:center">Uuden paikan saat valikon kohdasta "+ Uusi paikka…". Nimen kirjoitusvirheen korjaat napista "✎ Korjaa nimi". Valittu paikka muistetaan tässä selaimessa. Paikka ei ole pakollinen ("ei paikkaa"). Laskentapäivä on tänään, ellet vaihda sitä.</div>
       </div>
     </div>
     <div class="card">
@@ -632,47 +635,84 @@ async function createLocation(name) {
   return { id: data[0].id, created: true };
 }
 
-// Paikkavalitsin: select + "+ Uusi paikka…" (avaa nimikentän samaan kohtaan)
-function makeLocPicker({ id, value, onchange: cb }) {
+// Paikan nimen korjaus. Kirjaukset ja saldot viittaavat paikan id:hen → vain nimi muuttuu.
+async function renameLocation(id, name) {
+  const n = String(name || '').trim().replace(/\s+/g, ' ');
+  if (n.length < 1 || n.length > 60) return { err: 'Anna paikan nimi (max 60 merkkiä).' };
+  const l = locations.find((x) => x.id === id);
+  if (!l) return { err: 'Paikkaa ei löydy. Lataa sivu uudelleen.' };
+  if (n === l.name) return { changed: false };
+  const ex = locations.find((x) => x.id !== id && x.name.trim().toLowerCase() === n.toLowerCase());
+  if (ex) return { err: 'Paikka "' + ex.name + '" on jo olemassa' + (ex.active ? '' : ' (poistettu käytöstä)') + ' — anna toinen nimi.' };
+  const { data, error } = await db.from('stock_locations').update({ name: n }).eq('id', id).select();
+  if (error) return { err: dbErrorMsg(error, 'loc') };
+  if (!data || !data[0]) return { err: 'Nimeä ei tallennettu (oikeusongelma?). Kirjaudu ulos ja sisään.' };
+  l.name = data[0].name;
+  locations.sort((a, b) => a.name.localeCompare(b.name, 'fi', { numeric: true }));
+  renderAll();
+  return { changed: true };
+}
+
+// Paikkavalitsin: select + "+ Uusi paikka…" ja "✎ Korjaa nimi" (avaavat nimikentän samaan kohtaan).
+// rename: false → ei nimen korjausta (nipun siirrossa se sekoittuisi siirtämiseen).
+function makeLocPicker({ id, value, onchange: cb, rename = true }) {
   let cur = value || '';
   const sel = h('select', { id });
   const inp = h('input', { type: 'text', maxlength: '60', autocomplete: 'off', placeholder: 'esim. Kylmähalli – hylly 3', 'aria-label': 'Uuden paikan nimi' });
+  const btnRen = h('button', { type: 'button', class: 'btn btn-small locren', title: 'Korjaa valitun paikan nimi' }, '✎ Korjaa nimi');
   const btnOk = h('button', { type: 'button', class: 'btn btn-primary btn-small' }, 'Lisää paikka');
   const btnNo = h('button', { type: 'button', class: 'btn btn-small' }, 'Peruuta');
   const msg = h('div', { class: 'hint', style: 'color:var(--err);display:none', role: 'alert' });
+  const note = h('div', { class: 'hint', style: 'display:none;margin-top:6px' }, 'Nimi muuttuu kaikkialla, missä tämä paikka näkyy. Määrät eivät muutu. Jos tarkoitat eri paikkaa, peruuta ja valitse "+ Uusi paikka…".');
+  let mode = ''; // '' | 'new' | 'rename' = mitä nimikentällä tehdään
+  const showRen = () => { btnRen.style.display = rename && cur && !mode ? '' : 'none'; };
   const box = h('div', { class: 'newloc', style: 'display:none' }, inp, btnOk, btnNo);
   function build() {
     const shown = locations.filter((l) => l.active || l.id === cur);
     sel.replaceChildren(h('option', { value: '' }, '— ei paikkaa —'), ...shown.map((l) => h('option', { value: l.id }, l.name + (l.active ? '' : ' (ei käytössä)'))), h('option', { value: '__new' }, '+ Uusi paikka…'));
     if (!shown.some((l) => l.id === cur)) cur = '';
     sel.value = cur;
+    showRen();
   }
-  const closeNew = () => { box.style.display = 'none'; msg.style.display = 'none'; inp.value = ''; };
+  const closeNew = () => { mode = ''; box.style.display = 'none'; note.style.display = 'none'; msg.style.display = 'none'; inp.value = ''; showRen(); };
+  function openName(m) {
+    mode = m;
+    const ren = m === 'rename', l = ren ? locations.find((x) => x.id === cur) : null;
+    inp.value = l ? l.name : '';
+    inp.setAttribute('aria-label', ren ? 'Paikan korjattu nimi' : 'Uuden paikan nimi');
+    btnOk.textContent = ren ? 'Tallenna nimi' : 'Lisää paikka';
+    note.style.display = ren ? '' : 'none'; msg.style.display = 'none';
+    box.style.display = 'flex'; showRen(); inp.focus(); if (ren) inp.select();
+  }
+  btnRen.addEventListener('click', () => openName('rename'));
   sel.addEventListener('change', () => {
-    if (sel.value === '__new') { box.style.display = 'flex'; inp.focus(); return; }
-    closeNew(); cur = sel.value; if (cb) cb(cur);
+    if (sel.value === '__new') { openName('new'); return; }
+    closeNew(); cur = sel.value; showRen(); if (cb) cb(cur);
   });
   let busy = false;
-  async function addNew() {
-    if (busy) return;
+  async function saveName() {
+    if (busy || !mode) return;
+    const ren = mode === 'rename';
     busy = true; btnOk.disabled = true; msg.style.display = 'none';
     try {
-      const r = await createLocation(inp.value);
+      const r = ren ? await renameLocation(cur, inp.value) : await createLocation(inp.value);
       if (r.err) { msg.textContent = r.err; msg.style.display = 'block'; return; }
-      cur = r.id; closeNew(); build();
+      if (!ren) cur = r.id;
+      closeNew(); build();
       if (r.created) showToast('Paikka lisätty', 'success');
+      if (r.changed) showToast('Paikan nimi korjattu', 'success');
       if (cb) cb(cur);
-    } catch (e) { console.error(e); msg.textContent = 'Paikan lisäys epäonnistui. Yritä uudelleen.'; msg.style.display = 'block'; }
+    } catch (e) { console.error(e); msg.textContent = ren ? 'Nimen tallennus epäonnistui. Yritä uudelleen.' : 'Paikan lisäys epäonnistui. Yritä uudelleen.'; msg.style.display = 'block'; }
     finally { busy = false; btnOk.disabled = false; }
   }
-  btnOk.addEventListener('click', addNew);
+  btnOk.addEventListener('click', saveName);
   inp.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); addNew(); }
+    if (e.key === 'Enter') { e.preventDefault(); saveName(); }
     else if (e.key === 'Escape') { e.stopPropagation(); closeNew(); build(); }
   });
   btnNo.addEventListener('click', () => { closeNew(); build(); });
   build();
-  return { el: h('div', null, sel, box, msg), sel, get value() { return cur; }, set value(v) { cur = v || ''; build(); }, refresh: build };
+  return { el: h('div', null, h('div', { class: 'locpick' }, sel, btnRen), box, note, msg), sel, get value() { return cur; }, set value(v) { cur = v || ''; build(); }, refresh: build };
 }
 
 // ── Paikkojen hallinta (Nimikkeet, laadut ja paikat -välilehti) ─────────
@@ -687,19 +727,15 @@ function renderLocs() {
     h('div', { style: 'font-weight:500' }, l.name), h('div', { class: 'r mono' }, String(cnt.get(l.id) || 0)),
     h('div', { class: l.active ? '' : 'muted' }, l.active ? 'Käytössä' : 'Ei käytössä'),
     h('div', { style: 'display:flex;gap:8px;justify-content:flex-end' },
-      h('button', { type: 'button', class: 'btn btn-small', onclick: () => renameLoc(l) }, 'Nimeä uudelleen'),
+      h('button', { type: 'button', class: 'btn btn-small', onclick: () => renameLoc(l) }, '✎ Korjaa nimi'),
       h('button', { type: 'button', class: 'btn btn-small', onclick: () => setLocActive(l, !l.active, cnt.get(l.id) || 0) }, l.active ? 'Poista käytöstä' : 'Ota käyttöön')))));
 }
 async function renameLoc(l) {
   const n = prompt('Paikan uusi nimi:', l.name);
   if (n === null) return;
-  const name = n.trim().replace(/\s+/g, ' ');
-  if (name.length < 1 || name.length > 60) return showToast('Anna paikan nimi (max 60 merkkiä)', 'error');
-  if (name === l.name) return;
-  const { data, error } = await db.from('stock_locations').update({ name }).eq('id', l.id).select();
-  if (error) return showToast(dbErrorMsg(error, 'loc'), 'error');
-  if (!data || !data[0]) return showToast('Muutos ei onnistunut (oikeusongelma?)', 'error');
-  showToast('Paikka nimetty uudelleen', 'success'); await reloadAndRender();
+  const r = await renameLocation(l.id, n);
+  if (r.err) return showToast(r.err, 'error');
+  if (r.changed) showToast('Paikan nimi korjattu', 'success');
 }
 async function setLocActive(l, active, used) {
   if (!active && used && !confirm('Paikassa "' + l.name + '" on vielä tavaraa (' + used + ' riviä/nippua). Poistetaanko paikka käytöstä?\n\nTavara jää paikkaan; sieltä voi edelleen ottaa ja siirtää pois, mutta sinne ei voi kirjata lisää.')) return;
@@ -1261,7 +1297,7 @@ function openLotTopup(lotId, lines, meta) {
 // Koko nippu toiseen paikkaan (kaikki pituudet) — stock_move_lot kirjaa siirtoparit historiaan
 function openLotMove(lotId, meta) {
   const curLoc = lotLoc.get(lotId) || '';
-  const pk = makeLocPicker({ id: 'mvLoc', value: curLoc });
+  const pk = makeLocPicker({ id: 'mvLoc', value: curLoc, rename: false });
   const err = h('div', { class: 'banner err', style: 'display:none', role: 'alert' });
   const btn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Siirrä');
   let busy = false;

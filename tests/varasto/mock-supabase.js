@@ -3,6 +3,7 @@
 (function () {
   const uuid = () => 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16));
   const L1 = '11111111-1111-4111-8111-111111111111';
+  const L2 = '22222222-2222-4222-8222-222222222222';
   const P = { rulla: 'aaaaaaaa-0000-4000-8000-000000000001', pelti: 'aaaaaaaa-0000-4000-8000-000000000006' };
   const I = { rulla: 'bbbbbbbb-0000-4000-8000-000000000001', pelti: 'bbbbbbbb-0000-4000-8000-000000000006', n200: 'bbbbbbbb-0000-4000-8000-0000000000ff' };
   const LOT = 'cccccccc-0000-4000-8000-000000000001';
@@ -22,7 +23,7 @@
       { id: I.n200, name: '100x200', kind: 'lot_length', unit: 'kpl', product_id: null, category: null, active: true, width_mm: 200, thickness_mm: 100, unit_cost: 300, supplier_code: null }
     ],
     stock_grades: [],
-    stock_locations: [{ id: L1, name: 'Hylly 1', sort_order: 0, active: true }],
+    stock_locations: [{ id: L1, name: 'Hylly 1', sort_order: 0, active: true }, { id: L2, name: 'Vanha halli', sort_order: 0, active: false }],
     stock_lots: [{ id: LOT, location_id: null, deleted_at: null }],
     stock_lots_summary: [{ lot_id: LOT, item_id: I.n200, item_name: '100x200', package_no: 'A1', grade_id: null, grade_code: null, grade_name: null, arrived_on: '2026-11-20', note: null, length_count: 1, pcs_now: 10, jm_now: 60, m3_now: 1.2 }],
     stock_lot_lines: [{ lot_id: LOT, item_id: I.n200, item_name: '100x200', package_no: 'A1', grade_id: null, grade_code: null, grade_name: null, arrived_on: '2026-11-20', note: null, length_mm: 6000, qty_start: 10, qty_now: 10, jm_now: 60, m3_now: 1.2, m3_per_jm: 0.02 }],
@@ -35,17 +36,24 @@
     ],
     stock_movements: [{ id: uuid(), item_id: I.n200, lot_id: LOT, length_mm: 6000, location_id: null, qty: 10, reason: 'saapuminen', ref: null, created_at: '2026-12-11T10:00:00Z', happened_on: '2026-11-20' }]
   };
-  window.__IDS = { P, I, LOT, L1 };
+  window.__IDS = { P, I, LOT, L1, L2 };
   window.__LOG = [];
   const err = (code, message) => ({ data: null, error: { code, message } });
   function exec(st) {
     window.__LOG.push({ table: st.table, op: st.op, payload: st.payload ? JSON.parse(JSON.stringify(st.payload)) : null });
     const T = DB[st.table]; if (!T) return err('42P01', 'no table ' + st.table);
     if (st.op === 'select') { let d = T.filter((r) => st.f.every((f) => f(r))).map((r) => Object.assign({}, r)); if (st.lim) d = d.slice(0, st.lim); return { data: d, error: null }; }
-    if (st.op === 'insert') { const rows = st.payload.map((r) => Object.assign({ id: uuid(), created_at: new Date().toISOString() }, r)); T.push(...rows); return { data: st.sel ? rows : null, error: null }; }
+    if (st.op === 'insert') { const rows = st.payload.map((r) => Object.assign({ id: uuid(), created_at: new Date().toISOString() }, st.table === 'stock_locations' ? { active: true } : null, r)); T.push(...rows); return { data: st.sel ? rows : null, error: null }; }
     if (st.op === 'update' && st.table === 'stock_items') { // migraatio v6: linkitetyn nimi tulee hinnastosta
       const rows = T.filter((r) => st.f.every((f) => f(r)));
       for (const r of rows) if (r.product_id && 'name' in st.payload && st.payload.name !== r.name) return err('23514', 'Hinnastoon linkitetyn nimikkeen nimi tulee hinnastosta');
+      rows.forEach((r) => Object.assign(r, st.payload)); return { data: st.sel ? rows.map((r) => Object.assign({}, r)) : null, error: null };
+    }
+    if (st.op === 'update' && st.table === 'stock_locations') { // uniikki nimi kirjainkoosta riippumatta (stock_locations_name_uq)
+      if (window.__FAILERR) return { data: null, error: window.__FAILERR };
+      const rows = T.filter((r) => st.f.every((f) => f(r)));
+      const key = (x) => x.trim().toLowerCase();
+      if ('name' in st.payload && T.some((x) => !rows.includes(x) && key(x.name) === key(st.payload.name))) return err('23505', 'duplicate key value violates unique constraint "stock_locations_name_uq"');
       rows.forEach((r) => Object.assign(r, st.payload)); return { data: st.sel ? rows.map((r) => Object.assign({}, r)) : null, error: null };
     }
     return err('42501', 'mock: ei tuettu');

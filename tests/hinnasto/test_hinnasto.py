@@ -1,10 +1,10 @@
 # hinnasto.html:n selaintestit (Vaihe 27, 10.12.2026): Playwright + mock-Supabase (mock-supabase.js).
 # Ajo repon juuresta:  python3 tests/hinnasto/test_hinnasto.py
 # Ei koske oikeaan kantaan: Supabase-kirjasto ja auth-guard.js korvataan testissä.
-import sys, pathlib, json, re
+import os, sys, pathlib, json, re
 from playwright.sync_api import sync_playwright
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parents[1] / 'orders'
+ROOT = pathlib.Path(os.environ.get('ORDERS_ROOT') or HERE.parents[1] / 'orders')  # ORDERS_ROOT=<vanha orders-kansio> = negatiivinen kontrolli
 OUT = HERE / 'out'; OUT.mkdir(exist_ok=True)
 MOCK = (HERE / 'mock-supabase.js').read_text(encoding='utf-8')
 results = []
@@ -244,6 +244,37 @@ with sync_playwright() as p:
     i = [x for x in log(pg6)[n0:] if x.get('table') == 'products']
     check('CSV-tuonti lähettää hinnat', i and [r['price'] for r in i[0]['payload']] == [3, 12] and '2 tuotetta tuotu' in toast(pg6), [i, toast(pg6)])
     check('Hintatesti: ei JS-virheitä', not errs6, errs6)
+
+    # 10b. Varastopaikan nimen korjaus paikkavalitsimesta (17.12.2026)
+    def rename_tests():
+        q, e = new_page(b); q.set_default_timeout(3000)
+        ren = lambda n0: [x for x in log(q)[n0:] if x.get('table') == 'stock_locations' and x.get('op') == 'update']
+        inp = '#stPanel .newloc input'; L1 = q.evaluate('__IDS.L1')
+        open_edit(q, 'rulla'); q.click('#stAddLoc'); q.wait_for_timeout(50)
+        check('Nimi: ei nappia ilman paikkaa', q.query_selector('#stPanel .locren') is not None and not q.is_visible('#stPanel .locren'))
+        q.select_option('#stLocSel', L1); q.fill('#stQty', '4'); q.click('#stPanel .locren')
+        check('Nimi: kenttä esitäytetty + selite', q.input_value(inp) == 'Hylly 1' and 'Nimi muuttuu kaikkialla' in q.inner_text('#stPanel') and q.is_visible('#stPanel button:has-text("Tallenna nimi")'))
+        q.locator('#stPanel').scroll_into_view_if_needed(); q.screenshot(path=str(OUT / 'd_nimi.png'))
+        q.fill(inp, 'hylly 10'); n0 = len(log(q)); q.press(inp, 'Enter'); q.wait_for_timeout(150)
+        check('Nimi: toisen paikan nimi estetään', not ren(n0) and 'on jo olemassa' in q.inner_text('#stPanel'))
+        q.fill(inp, 'Kierretankohylly <b>'); q.press(inp, 'Enter'); q.wait_for_timeout(200)
+        check('Nimi: lähetetään vain nimi, ei kirjauksia', [x['payload'] for x in ren(n0)] == [{'name': 'Kierretankohylly <b>'}] and not [x for x in log(q)[n0:] if x.get('rpc') or x.get('table') == 'stock_movements'], log(q)[n0:])
+        check('Nimi: paikka valittuna, määrä säilyy, esikatselu päivittyy', q.input_value('#stLocSel') == L1 and q.input_value('#stQty') == '4' and 'Kierretankohylly <b>: 12 → 16' in q.inner_text('#stPanel'), q.inner_text('#stPanel'))
+        check('Nimi: tuoteikkunan paikkarivi päivittyy, ilmoitus', q.locator('#stockSection .stock-row', has_text='Kierretankohylly <b>').count() == 1 and q.locator('#stockSection .stock-row', has_text='Hylly 1').count() == 0 and 'Paikan nimi korjattu' in toast(q), sec(q))
+        check('Nimi: Varasto-sarakkeen vihje päivittyy', q.evaluate("stockLocsText(allProducts.find(p => p.id === __IDS.P.rulla))").count('Kierretankohylly <b>: 12') == 1)
+        q.click('#stSave'); q.wait_for_timeout(300)
+        check('Nimi: kirjaus menee samaan paikkaan korjauksen jälkeen', [x['payload'][0]['location_id'] for x in log(q) if x.get('table') == 'stock_movements' and x.get('op') == 'insert'] == [L1] and 'Yhteensä 19 kpl' in sec(q), sec(q))
+        q.click('#stAddLoc'); q.evaluate("__FAILERR.stock_locations = { code: '42501', message: 'permission denied' }")
+        q.click('#stPanel .locren'); q.fill(inp, 'Toinen'); q.press(inp, 'Enter'); q.wait_for_timeout(150)
+        check('Nimi: kantavirhe näkyy, kenttä jää auki, nimi ennallaan', q.input_value(inp) == 'Toinen' and q.evaluate("stockLocs.find(l => l.id === __IDS.L1).name") == 'Kierretankohylly <b>' and q.is_visible('#stPanel .newloc + * + .stock-err, #stPanel .stock-err'))
+        q.evaluate("__FAILERR = {}"); q.press(inp, 'Escape')
+        check('Nimi: Esc peruu, tuoteikkuna jää auki', not q.is_visible(inp) and q.is_visible('#stPanel'))
+        check('Nimi: ei JS-virheitä', not e, e)
+        m, e = new_page(b, width=390); open_edit(m, 'rulla'); m.click('#stAddLoc'); m.select_option('#stLocSel', m.evaluate('__IDS.L1')); m.locator('#stPanel').scroll_into_view_if_needed(); m.screenshot(path=str(OUT / 'm_nimi.png'))
+        r = m.locator('#stPanel .locren').bounding_box(timeout=3000)
+        check('Nimi mobiilissa: nappi mahtuu ruudulle', r and r['x'] + r['width'] <= 390 and m.evaluate('document.documentElement.scrollWidth') <= 390, r)
+    try: rename_tests()
+    except Exception as ex: check('Nimen korjaus -testit loppuun asti', False, ex)
 
     # 11. Mobiili 390 px
     pg3, errs3 = new_page(b, width=390)

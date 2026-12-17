@@ -92,7 +92,8 @@
     if (st.op === 'update') {
       const rows = T.filter(match);
       if (st.table === 'products' && st.payload.barcode && T.some(x => x.barcode === st.payload.barcode && !rows.includes(x))) return err('23505', 'duplicate key value violates unique constraint "products_barcode_unique"');
-      rows.forEach(r => Object.assign(r, st.payload)); return { data: st.sel ? rows : null, error: null };
+      if (st.table === 'stock_locations' && st.payload.name && T.some(x => !rows.includes(x) && x.name.toLowerCase() === st.payload.name.toLowerCase())) return err('23505', 'duplicate key value violates unique constraint "stock_locations_name_uq"');
+      rows.forEach(r => Object.assign(r, st.payload)); return { data: st.sel ? rows.map(r => Object.assign({}, r)) : null, error: null };
     }
     if (st.op === 'delete') { const keep = T.filter(r => !match(r)); T.length = 0; T.push(...keep); return { data: null, error: null }; }
   }
