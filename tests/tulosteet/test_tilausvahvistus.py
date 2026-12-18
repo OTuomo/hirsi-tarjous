@@ -71,8 +71,12 @@ with sync_playwright() as p:
     check('asiakas: laatikko johdannon jälkeen ja tuotetaulukon edellä', pg.evaluate("() => { const i = document.querySelector('.intro-text'), a = document.querySelector('.agreed-box'), t = document.querySelector('.product-table'); return !!(i.compareDocumentPosition(a) & 4) && !!(a.compareDocumentPosition(t) & 4); }"))
     prod_text = T(pg, '.product-table tbody')
     rows_txt = pg.evaluate("() => [...document.querySelectorAll('.product-table > tbody > tr:not(.summary-row):not(.section-hdr)')].map(r => r.innerText)")
-    check('asiakas: tuoterivit ilman hintoja ja määriä', len(rows_txt) == 4 and not any('€' in r or '415' in r for r in rows_txt) and all(not re.search(r'\d', r.replace('95x195', '').replace('M12', '')) for r in rows_txt), rows_txt)
-    check('asiakas: taulukon otsakkeessa ei Määrä/Toimitettu/hintasarakkeita', not any(x in T(pg, 'thead') for x in ('Määrä', 'Toimitettu', 'Alv 0%', 'Rivihinta')), T(pg, 'thead'))
+    # Määrät (Tuomo 18.12.): asiakkaan versiossa oletuksena näkyvissä, ei hintoja, ei Toimitettu-ruutua.
+    check('asiakas: tuoterivit määrineen, ei hintoja', len(rows_txt) == 4 and not any('€' in r for r in rows_txt) and '415' in prod_text and 'jm' in prod_text, rows_txt)
+    th_a = T(pg, 'thead')
+    check('asiakas: otsakkeessa Määrä ja Yksikkö, ei Toimitettu/hintasarakkeita', 'Määrä' in th_a and 'Yksikkö' in th_a and not any(x in th_a for x in ('Toimitettu', 'Alv 0%', 'Rivihinta')), th_a)
+    check('asiakas: ei Toimitettu-ruutuja tuoteriveillä', pg.query_selector('.product-table .chk') is None)
+    check('asiakas: osio-otsikon colspan kattaa kaikki sarakkeet', pg.evaluate("() => document.querySelector('.section-hdr td').colSpan === document.querySelectorAll('thead th').length"))
     check('asiakas: ei puhelinta, ei Sisäinen huomio -laatikkoa, ei allekirjoitusriviä eikä Malli-nimeä',
           '040-1112223' not in T(pg, '#root') and pg.query_selector('.internal-box') is None and 'Allekirjoitus' not in T(pg, '#root') and 'Malli:' not in T(pg, '#root'))
     n_cust = totals(pg)
@@ -88,6 +92,19 @@ with sync_playwright() as p:
         check(f'asiakas: sisäinen huomio ei näy: {lbl}', 'SALAINEN' not in hay and 'ÄLÄ KERRO' not in hay and 'laskutus vasta tammikuussa' not in hay)
     check('asiakas: ei JS-virheitä', not errs, errs)
     pg._ctx.close()
+
+    # ---------- ASIAKKAAN VERSIO, MÄÄRÄT PIILOSSA (&qty=0) ----------
+    pg = page(base + '&doc=tilaus&qty=0', Q()); errs = pg.errs
+    rows_txt = pg.evaluate("() => [...document.querySelectorAll('.product-table > tbody > tr:not(.summary-row):not(.section-hdr)')].map(r => r.innerText)")
+    check('qty=0: tuoterivit ilman hintoja ja määriä', len(rows_txt) == 4 and not any('€' in r or '415' in r for r in rows_txt) and all(not re.search(r'\d', r.replace('95x195', '').replace('M12', '')) for r in rows_txt), rows_txt)
+    check('qty=0: otsakkeessa ei Määrä/Yksikkö/Toimitettu/hintasarakkeita', not any(x in T(pg, 'thead') for x in ('Määrä', 'Yksikkö', 'Toimitettu', 'Alv 0%', 'Rivihinta')), T(pg, 'thead'))
+    check('qty=0: colspan kattaa sarakkeet', pg.evaluate("() => document.querySelector('.section-hdr td').colSpan === document.querySelectorAll('thead th').length"))
+    check('qty=0: loppusummat samat kuin määrien kanssa', totals(pg) == n_cust, (totals(pg), n_cust))
+    check('qty=0: sovitut asiat ja johdanto ennallaan', T(pg, '.agreed-title') == 'SOVITTU ASIAKKAAN KANSSA' and 'Kiitämme tilauksestanne' in T(pg, '.intro-text'))
+    hq = pg.content() + pg.evaluate("() => document.documentElement.outerHTML")
+    check('qty=0: sisäinen huomio ei näy', 'SALAINEN' not in hq and 'laskutus vasta tammikuussa' not in hq and pg.query_selector('.internal-box') is None)
+    data, _ = pdf_pages(pg); (OUT / 'tilaus_asiakas_ilman_maaria.pdf').write_bytes(data); pg.screenshot(path=str(OUT / 'tilaus_asiakas_ilman_maaria.png'), full_page=True)
+    check('qty=0: ei JS-virheitä', not errs, errs); pg._ctx.close()
 
     # ---------- OMA KAPPALE ----------
     pg = page(base + '&doc=tilaus&oma=1', Q()); errs = pg.errs
@@ -129,6 +146,8 @@ with sync_playwright() as p:
         a = page(base + '&doc=tilaus' + oma, Q()); ha = ROOTHTML(a); a._ctx.close()
         c = page(base + '&doc=tilaus&prices=1&qty=1&tpl=1' + oma, Q(source_template_name='Harjusauna', print_template_name=True)); hc = ROOTHTML(c); c._ctx.close()
         check(f'doc=tilaus{oma}: prices/qty/tpl eivät vaikuta', ha == hc, '')
+    a = page(base + '&doc=tilaus&oma=1', Q()); b_ = page(base + '&doc=tilaus&oma=1&qty=0', Q())
+    check('oma: qty=0 ei piilota määriä omasta kappaleesta', ROOTHTML(a) == ROOTHTML(b_) and 'Määrä' in T(b_, 'thead')); a._ctx.close(); b_._ctx.close()
     a = page(base + '&oma=1', Q()); b_ = page(base, Q()); check('oma=1 ilman doc=tilaus ei vaikuta', ROOTHTML(a) == ROOTHTML(b_)); a._ctx.close(); b_._ctx.close()
     a = page(base + '&prices=1&tpl=0', Q()); b_ = page(base + '&prices=1&tpl=0&sovitut=0', Q())
     check('tarjous ilman sovitut=1: ei laatikkoa eikä sisäistä huomiota (tilattu, rivit annettu)', a.query_selector('.agreed-box') is None and 'SALAINEN' not in a.content() and ROOTHTML(a) == ROOTHTML(b_)); a._ctx.close(); b_._ctx.close()

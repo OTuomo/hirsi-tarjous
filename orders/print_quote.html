@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-17 21:30 — tilausvahvistus ja sovitut asiat -->
+<!-- Claude-versio: 2026-12-18 07:45 — tilausvahvistus: määrät asiakkaan versioon (piilotettavissa) -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -303,7 +303,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   const docTilaus = params.get('doc') === 'tilaus' && q.sale_type !== 'myymala';
   const oma = docTilaus && params.get('oma') === '1';
   const showAgreedOnOffer = !docTilaus && q.sale_type !== 'myymala' && params.get('sovitut') === '1';
-  if (docTilaus) { showPrices = false; showQty = oma; showTpl = false; }
+  // Määrät (Tuomo 18.12.): oma kappale aina, asiakkaan versio oletuksena — piiloon vain &qty=0 (rasti tarjous.html:ssä, ei tallennu).
+  if (docTilaus) { showPrices = false; showQty = oma || params.get('qty') !== '0'; showTpl = false; }
   const agreedGroups = (docTilaus || showAgreedOnOffer) ? parseAgreed(q.agreed_items) : [];
 
   const discountPercent = parseFloat(q.discount_percent) || 0;

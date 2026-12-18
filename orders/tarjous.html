@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-17 22:10 — tilausvahvistus ja sovitut asiat -->
+<!-- Claude-versio: 2026-12-18 07:45 — tilausvahvistus: määrät asiakkaan versioon (piilotettavissa) -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -806,6 +806,10 @@
     <div id="orderConfirmBar" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 12px;background:rgba(61,186,110,0.08);border:1px solid rgba(61,186,110,0.3);border-radius:4px;">
       <span style="font-size:11px;color:var(--success);font-family:'IBM Plex Mono',monospace;font-weight:600;white-space:nowrap;">Tilaus vahvistettu</span>
       <input type="date" id="orderConfirmedOn" onchange="onOrderConfirmedInput()" style="width:auto;padding:4px 8px;font-size:12px;">
+      <span style="display:inline-flex;align-items:center;gap:5px;" title="Koskee vain asiakkaan versiota. Omassa kappaleessa määrät näkyvät aina. Valinta ei tallennu.">
+        <input type="checkbox" id="confirmShowQty" checked style="width:auto;cursor:pointer;">
+        <label for="confirmShowQty" style="font-size:11px;color:var(--text-dim);font-family:'IBM Plex Mono',monospace;cursor:pointer;white-space:nowrap;">Näytä määrät asiakkaan versiossa</label>
+      </span>
       <button class="btn btn-ghost" id="btnConfirmCustomer" onclick="printOrderConfirmation(false)">🖨 Tilausvahvistus (asiakkaalle)</button>
       <button class="btn btn-ghost" id="btnConfirmOwn" onclick="printOrderConfirmation(true)">🖨 Tilausvahvistus (oma)</button>
     </div>
@@ -1572,7 +1576,9 @@ async function openPrintAfterSave(urlFn) {
 async function printOrderConfirmation(own) {
   if (!currentQuoteId) { alert('Tallenna tarjous ensin.'); return; }
   if (!hasAgreedRows() && !confirm('Sovittuja asioita ei ole kirjattu. Tulostetaanko tilausvahvistus silti?')) return;
-  await openPrintAfterSave(() => `print_quote.html?id=${currentQuoteId}&doc=tilaus${own ? '&oma=1' : ''}`);
+  // Määrät (Tuomo 18.12.): asiakkaan versiossa oletuksena näkyvissä, rastilla piiloon. Rasti ei tallennu (kuten rivihinnat).
+  const hideQty = !own && !document.getElementById('confirmShowQty').checked;
+  await openPrintAfterSave(() => `print_quote.html?id=${currentQuoteId}&doc=tilaus${own ? '&oma=1' : ''}${hideQty ? '&qty=0' : ''}`);
 }
 
 function mondayOfWeek(year, week) {
