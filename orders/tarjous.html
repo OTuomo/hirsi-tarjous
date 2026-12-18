@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-18 07:45 — tilausvahvistus: määrät asiakkaan versioon (piilotettavissa) -->
+<!-- Claude-versio: 2026-12-18 09:15 — mallin tallennusvirhe näkyviin -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -3194,7 +3194,8 @@ async function confirmSaveAsTemplate() {
   data.total_gross = Math.round(targetGross * 100) / 100;
 
   try {
-    await sbPost('quotes', data);
+    const r = await sbPost('quotes', data);
+    if (!Array.isArray(r) || !r.length) throw new Error('save failed'); // sbPost ei heitä virheessä
     closeTplSaveModal();
     alert('Tallennettu malliksi: "' + name + '" — löytyy nyt Mallipohjat-välilehdeltä. Tämä tarjous jatkuu ennallaan.');
     loadRowTemplates(); // päivittää "Lataa malli"-pudotusvalikon heti, ilman sivun päivitystä

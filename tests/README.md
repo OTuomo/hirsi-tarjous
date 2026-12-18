@@ -16,6 +16,7 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 | `tulosteet/` (sivunvaihto) | `test_sivunvaihto.py`: uusissa tulosteissa loppusumma on aina viimeisellä sivulla (1–50 riviä), teksti mustaa. Vaatii `pdftotext` | 5 | 17.12.2026 |
 | `tarjous/` | `test_sovitut_asiat.py`: `orders/tarjous.html` — Sovitut asiat -modaali (muokkaus, Enter, liitto, siirrot, poistot, sulkeminen), autosave-payload, vahvistuspäivä + Tilausvahvistus-napit, saveDraft-virheet ja single-flight (1 POST), tulostus- ja kopiointikysymykset (URLit), mallitila, escape, mobiili 390 px, määrärasti (ei tallennu, `&qty=0` vain asiakkaan versioon) | 137 | 17.12.2026, määrät 18.12. |
 | `tarjous/` (myymäläostos) | `test_myymalaostos.py`: myymälän ostos tarjouslomakkeella — sovitut asiat ja tilausvahvistus piilossa, tulostuu kuittina ilman kysymystä; tavallinen tarjous kysyy ja tulostaa asiat | 56 | 17.12.2026 |
+| `tarjous/` (myymälän tallennus) | `test_myymala_tallennus.py`: `orders/myymala.html` — epäonnistunut tallennus näkyy virheenä (myös tyhjä vastaus), uuden ostoksen luonti single-flight (1 POST), tallennus ennen kuittia ja pakkauslistaa (epäonnistuessa ei avata), mallin tallennusvirhe näkyy (myymala + tarjous) | 28 | 18.12.2026 |
 | `kanta/` (tilausvahvistus) | `test_tilausvahvistus.mjs`: `agreed_items` + `order_confirmed_on` -migraatio ja peruutus PGlitellä, triggeri (Tilattu/Valmis, ei mallille/myymälälle) | 28 | 17.12.2026 |
 
 ## Ajo
@@ -33,6 +34,7 @@ python3 tests/tulosteet/test_tilausvahvistus.py
 python3 tests/tulosteet/test_sivunvaihto.py
 python3 tests/tarjous/test_sovitut_asiat.py   # kestää ~2 min (autosave-viiveet)
 python3 tests/tarjous/test_myymalaostos.py
+python3 tests/tarjous/test_myymala_tallennus.py
 cd tests/kanta && npm install && node test_v5.mjs && node test_v6.mjs && node test_tilausvahvistus.mjs   # kanta-SQL (Node 18+)
 ```
 

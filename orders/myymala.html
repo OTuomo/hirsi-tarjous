@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-12 10:30 — kelluvat siirtymänapit (↑↓ / ↑) -->
+<!-- Claude-versio: 2026-12-18 09:15 — tallennusvirheet näkyviin, ei tuplarivejä, tallennus ennen kuittia -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -1843,23 +1843,41 @@ function buildQuoteData(status) {
   };
 }
 
+// Uuden ostoksen luonti on "single-flight" (18.12.2026, sama korjaus kuin tarjous.html:ssä 17.12.):
+// kun POST on kesken, muut saveDraft()-kutsut odottavat ja tekevät sitten PATCHin luotuun riviin
+// (data rakennetaan odotuksen JÄLKEEN). Muuten kaksi nopeaa näppäintä loisi kaksi riviä samalla numerolla.
+let _createPromise = null;
+
+// Palauttaa true = tallennus onnistui, false = epäonnistui. sbPost/sbPatch palauttavat HTTP-virheessä
+// virheobjektin (eivät heitä), joten vain ei-tyhjä taulukko on onnistunut tallennus.
 async function saveDraft() {
   const el = document.getElementById('saveStatus');
   el.className = 'saving'; el.textContent = 'Tallennetaan...';
+  while (_createPromise) { try { await _createPromise; } catch(e) {} }
   try {
     const data = buildQuoteData();
     let result;
     if (currentQuoteId) {
       result = await sbPatch('quotes', currentQuoteId, data);
     } else {
-      result = await sbPost('quotes', data);
-      if (result && result[0]) currentQuoteId = result[0].id;
+      const creating = (async () => {
+        try {
+          const r = await sbPost('quotes', data);
+          if (Array.isArray(r) && r[0] && r[0].id) currentQuoteId = r[0].id;
+          return r;
+        } finally { _createPromise = null; }
+      })();
+      _createPromise = creating;
+      result = await creating;
     }
+    if (!Array.isArray(result) || !result.length) throw new Error('save failed');
     el.className = 'saving ok'; el.textContent = '✓ Tallennettu';
     setTimeout(() => { if (el.textContent === '✓ Tallennettu') el.textContent = ''; }, 2500);
     if (isTemplateMode) clearTemplateUnsaved();
+    return true;
   } catch(e) {
     el.className = 'saving err'; el.textContent = 'Virhe tallennuksessa';
+    return false;
   }
 }
 
@@ -2005,7 +2023,8 @@ async function confirmSaveAsTemplate() {
   data.total_gross = Math.round(targetGross * 100) / 100;
 
   try {
-    await sbPost('quotes', data);
+    const r = await sbPost('quotes', data);
+    if (!Array.isArray(r) || !r.length) throw new Error('save failed'); // sbPost ei heitä virheessä
     closeTplSaveModal();
     alert('Tallennettu malliksi: "' + name + '" — löytyy nyt Mallipohjat-välilehdeltä. Tämä ostos jatkuu ennallaan.');
     loadRowTemplates();
@@ -2153,21 +2172,37 @@ async function openPackingPage() {
   // Pakkauslista lukee rivit (myös piilotetut) kannasta -> tallennetaan lomakkeen tila ensin, ettei
   // alle 2 s sitten tehty muutos (esim. rivin piilotus) jää autosave-debouncen taakse. Ikkuna avataan
   // heti klikkauksessa, ettei selaimen ponnahdusikkunaesto estä sitä tallennuksen jälkeen.
+  await openAfterSave(() => `pakkauslista.html?id=${currentQuoteId}`, 'Pakkauslistaa ei avattu, koska tallennus epäonnistui.');
+}
+
+// Avaa ikkunan heti (ponnahdusikkunaesto), tallentaa lomakkeen ja ohjaa ikkunan osoitteeseen.
+// Jos tallennus epäonnistuu, ikkuna suljetaan (sivu lukisi vanhat tiedot kannasta). 18.12.2026,
+// sama kuvio kuin tarjous.html:n openPrintAfterSave().
+async function openAfterSave(urlFn, failMsg) {
   const w = window.open('', '_blank');
   clearTimeout(_autoSaveTimer);
-  try { await saveDraft(); } catch(e) {}
-  const url = `pakkauslista.html?id=${currentQuoteId}`;
-  if (w) w.location.href = url; else window.open(url, '_blank');
+  let ok = false;
+  try { ok = await saveDraft(); } catch(e) { ok = false; }
+  if (!ok) {
+    if (w) w.close();
+    alert(failMsg);
+    return;
+  }
+  const url = urlFn();
+  if (w) w.location.href = url;
+  else if (!window.open(url, '_blank')) alert('Selain esti ikkunan. Salli ponnahdusikkunat tälle sivulle ja yritä uudelleen.');
 }
 
 // =============================================
 // TULOSTUS
 // =============================================
-function printQuote() {
+// Tallentaa ennen tulostusta (18.12.2026): kuitti lukee tiedot kannasta, joten alle 2 s vanha muutos
+// (autosaven viive) puuttui ennen kuitista. Mallitilassa ei tulostusnappia (enterTemplateMode piilottaa).
+async function printQuote() {
   if (!currentQuoteId) { alert('Tallenna ostos ensin.'); return; }
   const showPrices = '1';
   const showTpl = (currentSourceTemplateName && document.getElementById('printTplName').checked) ? '1' : '0';
-  window.open(`print_quote.html?id=${currentQuoteId}&prices=${showPrices}&tpl=${showTpl}`, '_blank');
+  await openAfterSave(() => `print_quote.html?id=${currentQuoteId}&prices=${showPrices}&tpl=${showTpl}`, 'Ei tulostettu, koska tallennus epäonnistui.');
 }
 
 // =============================================
