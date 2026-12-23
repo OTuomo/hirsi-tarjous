@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-17 15:20 — varastopaikan nimen korjaus paikkavalitsimesta -->
+<!-- Claude-versio: 2026-12-23 13:45 — tuotteet oletuksena aakkosjärjestyksessä -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -503,7 +503,7 @@
       <thead>
         <tr>
           <th data-sort="code">Koodi</th>
-          <th data-sort="name">Nimike</th>
+          <th data-sort="name" class="sort-asc">Nimike</th>
           <th>Kategoria</th>
           <th data-sort="unit">Yksikkö</th>
           <th data-sort="price" style="text-align:right">Hinta (€)</th>
@@ -828,7 +828,7 @@ const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 // ── State ──────────────────────────────────────────────────
 let allProducts = [];
 let filtered    = [];
-let sortCol     = 'code';
+let sortCol     = 'name';   // oletuksena aakkosjärjestys (Tuomo 23.12.2026); koodin mukaan klikkaamalla Koodi-otsikkoa
 let sortDir     = 'asc';
 let page        = 0;
 const PAGE_SIZE = 50;
