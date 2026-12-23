@@ -14,8 +14,8 @@
       { id: 'c3', name: 'Kattotarvikkeet', sort_order: 70, stock_mode: 'length_piece', active: true }
     ],
     products: [
-      { id: P.rulla, code: '4000', name: 'Rullasalpa', unit: 'Kpl', category: 'Pienrauta', active: true, status: 'active', pricing_model: 'simple', supplier_code: null, barcode: null },
-      { id: P.pelti, code: '7000', name: 'Räystäspelti', unit: 'jm', category: 'Kattotarvikkeet', active: true, status: 'active', pricing_model: 'simple', supplier_code: null, barcode: null }
+      { id: P.rulla, code: '4000', name: 'Rullasalpa', unit: 'Kpl', category: 'Pienrauta', active: true, status: 'active', pricing_model: 'simple', supplier_code: null, barcode: null, vat_percent: 25.5 },
+      { id: P.pelti, code: '7000', name: 'Räystäspelti', unit: 'jm', category: 'Kattotarvikkeet', active: true, status: 'active', pricing_model: 'simple', supplier_code: null, barcode: null, vat_percent: 25.5 }
     ],
     stock_items: [
       { id: I.rulla, name: 'Rullasalpa', kind: 'piece', unit: 'Kpl', product_id: P.rulla, category: 'Pienrauta', active: true, width_mm: null, thickness_mm: null, unit_cost: null, supplier_code: null },
@@ -77,6 +77,14 @@
     await new Promise((r) => setTimeout(r, 10));
     if (name === 'stock_count') return { data: { before: 3, counted: args.p_counted_qty, diff: args.p_counted_qty - 3, day: args.p_happened_on }, error: null };
     if (name === 'stock_item_for_product') return { data: (DB.stock_items.find((i) => i.product_id === args.p_product_id) || {}).id, error: null };
+    if (name === 'stock_create_item') { // migraatio v7: p_kate_percent; __NO_V7 = kanta ennen migraatiota (PostgREST ei löydä funktiota)
+      if (window.__NO_V7 && 'p_kate_percent' in args) return err('PGRST202', 'Could not find the function public.stock_create_item in the schema cache');
+      const cat = DB.product_categories.find((c) => c.name === args.p_category), lot = cat.stock_mode === 'lot_length', item = uuid(), prod = lot ? null : uuid();
+      const k = args.p_kate_percent === undefined ? null : args.p_kate_percent;
+      if (!lot) DB.products.push({ id: prod, code: '4099', name: args.p_name, unit: args.p_unit, category: args.p_category, active: true, status: 'stock_only', pricing_model: 'simple', supplier_code: null, barcode: null, vat_percent: 25.5, ostohinta: args.p_unit_cost, kate_percent: k || 0, price: k !== null && args.p_unit_cost ? args.p_unit_cost * (1 + k) : 0 });
+      DB.stock_items.push({ id: item, name: args.p_name, kind: cat.stock_mode, unit: args.p_unit, product_id: prod, category: args.p_category, active: true, width_mm: args.p_width_mm, thickness_mm: args.p_thickness_mm, unit_cost: lot ? args.p_unit_cost : null, supplier_code: null });
+      return { data: { item_id: item, product_id: prod, code: lot ? null : '4099' }, error: null };
+    }
     return err('42883', 'no function ' + name);
   }
   window.supabase = { createClient: () => ({ from, rpc, auth: { signOut: async () => ({}), getSession: async () => ({ data: { session: {} } }) } }) };

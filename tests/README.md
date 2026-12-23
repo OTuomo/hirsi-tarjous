@@ -5,10 +5,11 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 
 | Kansio | Sivu | Tarkistuksia | Tehty |
 |--------|------|--------------|-------|
-| `hinnasto/` | `orders/hinnasto.html` — Varasto-osio, alaraja vs saldo, toimittajan nro + EAN, mobiili, tapahtumapäivä, tyhjä hinta (varastotuote 0 €, aktiivinen vaatii hinnan, CSV, virheet suomeksi), varastopaikan nimen korjaus | 97 | 10.12.2026 (Vaihe 27), päivä + hinta 11.12., paikan nimi 17.12. |
-| `varasto/` | `orders/varasto.html` — kirjausten tapahtumapäivä (kappale-, pituus- ja nipputavara, inventaarion laskentapäivä, historia, virheviestit), linkitetyn nimikkeen nimi lukittu (v6), varastopaikan nimen korjaus | 51 | 11.12.2026, paikan nimi 17.12. |
+| `hinnasto/` | `orders/hinnasto.html` — Varasto-osio, alaraja vs saldo, toimittajan nro + EAN, mobiili, tapahtumapäivä, tyhjä hinta (varastotuote 0 €, aktiivinen vaatii hinnan, CSV, virheet suomeksi), varastopaikan nimen korjaus, aakkosjärjestys oletuksena | 102 | 10.12.2026 (Vaihe 27), päivä + hinta 11.12., paikan nimi 17.12., järjestys 23.12. |
+| `varasto/` | `orders/varasto.html` — kirjausten tapahtumapäivä (kappale-, pituus- ja nipputavara, inventaarion laskentapäivä, historia, virheviestit), linkitetyn nimikkeen nimi lukittu (v6), varastopaikan nimen korjaus, uuden nimikkeen kate-% + myyntihinnan esikatselu | 70 | 11.12.2026, paikan nimi 17.12., kate 23.12. |
 | `kanta/` | Kanta-SQL PGlitellä: `schema_v4.sql` (rakenne 11.12., ei dataa) + `varasto_migraatio_v5.sql` + peruutus — tapahtumapäivä, arvo päivälle, lukitus, avaus, oikeudet | 69 | 11.12.2026 |
 | `kanta/` (v6) | `test_v6.mjs`: rakenne + v5 + `schema_v5_kytkenta.sql` (hinnasto↔varasto-triggerit ja -funktiot oikeasta kannasta 11.12.) + `varasto_migraatio_v6.sql` + peruutus — nimi hinnastosta, tuplanimi koodilla, tuplasuoja, kertakorjaus | 36 | 11.12.2026 |
+| `kanta/` (v7) | `test_v7.mjs`: `varasto_migraatio_v7.sql` + peruutus — `stock_create_item(p_kate_percent)`: kate ja myyntihinta hinnastoon, vanha kutsu ennallaan, nippu, virheelliset arvot, oikeudet | 21 | 23.12.2026 |
 | `varastoarvo/` | `orders/print_varastoarvo.html` — arvo päivälle, lukitus, uudelleenlukitus, avaus, lukittu raportti, CSV + Excel (openpyxl), virheet, mobiili. Kiinteä data `value_lines_fixture.json` tuotetaan kanta-SQL:stä (`node test_v5.mjs --write-fixture`) | 68 | 11.12.2026 |
 | `navigointi/` | Kelluvat siirtymänapit: tarjous, tarjoukset, hinnasto, myymala, laskutus, varasto (↑↓ kun sivu on ruutua pidempi), kalenteri, todo (vain ↑ vierityksen jälkeen) — piilotus lyhyellä sivulla, vieritys, myöhemmin latautuvat rivit, viimeinen rivi ei jää nappien alle, tuloste. Työpöytä + 390 px mobiili. Yleinen tyhjä mock (`mock-supabase.js`). Negatiivinen kontrolli: `SCROLLNAV_ROOT=<vanha orders-kansio>` | 193 | 12.12.2026 |
 | `tulosteet/` | `test_vertailu.py`: nykyiset tulosteet (tarjous, kuitti, myymälän tilausvahvistus, tarvikelista) vertailussa golden-tiedostoihin — eivät saa muuttua vahingossa (ei `--write-golden` ilman tarkoitusta) | 54 | 17.12.2026 |
@@ -35,7 +36,7 @@ python3 tests/tulosteet/test_sivunvaihto.py
 python3 tests/tarjous/test_sovitut_asiat.py   # kestää ~2 min (autosave-viiveet)
 python3 tests/tarjous/test_myymalaostos.py
 python3 tests/tarjous/test_myymala_tallennus.py
-cd tests/kanta && npm install && node test_v5.mjs && node test_v6.mjs && node test_tilausvahvistus.mjs   # kanta-SQL (Node 18+)
+cd tests/kanta && npm install && node test_v5.mjs && node test_v6.mjs && node test_v7.mjs && node test_tilausvahvistus.mjs   # kanta-SQL (Node 18+)
 ```
 
 Tulostaa `PASS`/`FAIL` jokaisesta tarkistuksesta ja lopuksi `63/63 OK`. Kuvakaappaukset
