@@ -56,8 +56,11 @@
     }
     if (event === 'INITIAL_SESSION') {
       if (!session) {
-        const currentPage = window.location.pathname.split('/').pop() || 'index.html';
-        window.location.href = 'login.html?next=' + encodeURIComponent(currentPage);
+        // Paluuosoite parametreineen: tarjous.html?id=… avaa kirjautumisen jälkeen saman tarjouksen.
+        // Sivun nimi voi olla ilman .html-päätettä (Cloudflare Pages).
+        const page = window.location.pathname.split('/').pop();
+        const next = page ? page + window.location.search + window.location.hash : '';
+        window.location.href = 'login.html' + (next ? '?next=' + encodeURIComponent(next) : '');
         return;
       }
       _cachedSession = session;

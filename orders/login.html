@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Claude-versio: 2026-12-26 12:45 — salasanan palautus loppuun asti, turvallinen paluuosoite -->
 <html lang="fi">
 <head>
   <meta charset="UTF-8" />
@@ -202,6 +203,7 @@
 
     /* Salasanan palautus -näkymä */
     #reset-view { display: none; }
+    #newpw-view { display: none; }
     #login-view { display: block; }
 
     .back-link {
@@ -268,24 +270,83 @@
     </form>
     <div class="message" id="reset-msg"></div>
   </div>
+
+  <!-- Uusi salasana (sähköpostin palautuslinkistä) -->
+  <div id="newpw-view">
+    <h1>Aseta uusi salasana</h1>
+    <form id="newpw-form">
+      <div class="form-group">
+        <label for="new-password">Uusi salasana (vähintään 10 merkkiä)</label>
+        <input type="password" id="new-password" required autocomplete="new-password" />
+      </div>
+      <div class="form-group">
+        <label for="new-password2">Uusi salasana uudelleen</label>
+        <input type="password" id="new-password2" required autocomplete="new-password" />
+      </div>
+      <button type="submit" class="btn-primary" id="newpw-btn">Tallenna salasana</button>
+    </form>
+    <div class="message" id="newpw-msg"></div>
+  </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
   const SUPABASE_URL = 'https://iofjnoxvksbaqorqaydh.supabase.co';
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlvZmpub3h2a3NiYXFvcnFheWRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU4MjYzNjcsImV4cCI6MjA5MTQwMjM2N30.7aYtakimbUHcxyv6Jco2ggt4VdS2F68xydTbi9suAPo';
+
+  // Palautuslinkin tiedot tulevat osoitteen #-osassa. Luetaan ne ENNEN createClientia, joka tyhjentää #-osan.
+  const hashParams = new URLSearchParams(window.location.hash.slice(1));
+  let recovery = hashParams.get('type') === 'recovery';
+  const linkError = hashParams.get('error_code') || hashParams.get('error');
+
   const _sbAuth = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-  // Jos jo kirjautunut → ohjaa etusivulle
+  _sbAuth.auth.onAuthStateChange((event) => {
+    if (event === 'PASSWORD_RECOVERY') { recovery = true; showView('newpw-view'); }
+  });
+
+  // Jos jo kirjautunut → ohjaa etusivulle. Palautuslinkistä tultaessa EI ohjata ennen kuin uusi salasana on tallennettu.
   _sbAuth.auth.getSession().then(({ data }) => {
+    if (recovery) {
+      if (data.session) showView('newpw-view');
+      else linkExpired();
+      return;
+    }
+    if (linkError) { linkExpired(); return; }
     if (data.session) redirectAfterLogin();
   });
 
+  function showView(id) {
+    ['login-view', 'reset-view', 'newpw-view'].forEach(v => {
+      document.getElementById(v).style.display = v === id ? 'block' : 'none';
+    });
+  }
+
+  function linkExpired() {
+    showView('reset-view');
+    showMessage('reset-msg', 'Palautuslinkki on vanhentunut tai jo käytetty. Lähetä uusi linkki.', 'error');
+  }
+
+  // ?next= hyväksytään vain, jos se on tämän kansion oma sivu (tarjous.html?id=… tai tarjous?id=…).
+  // Muuten linkillä login.html?next=https://… voisi ohjata käyttäjän vieraalle sivulle.
+  function safeNext(next) {
+    if (!next) return 'tarjoukset.html';
+    try {
+      const here = new URL('.', window.location.href);
+      const url = new URL(next, here);
+      const page = url.pathname.slice(here.pathname.length);
+      const ok = url.origin === here.origin
+        && url.pathname.startsWith(here.pathname)
+        && /^[a-z0-9_-]+(\.html)?$/i.test(page)
+        && !/^login(\.html)?$/i.test(page);
+      return ok ? page + url.search + url.hash : 'tarjoukset.html';
+    } catch (e) {
+      return 'tarjoukset.html';
+    }
+  }
+
   function redirectAfterLogin() {
-    // ?next= parametrin tuki: login.html?next=tarjous.html
-    const params = new URLSearchParams(window.location.search);
-    const next = params.get('next');
-    window.location.href = next || 'tarjoukset.html';
+    window.location.href = safeNext(new URLSearchParams(window.location.search).get('next'));
   }
 
   function showMessage(elId, text, type) {
@@ -326,15 +387,13 @@
 
   // Näytä/piilota salasanan palautus
   document.getElementById('show-reset').addEventListener('click', () => {
-    document.getElementById('login-view').style.display = 'none';
-    document.getElementById('reset-view').style.display = 'block';
+    showView('reset-view');
     const email = document.getElementById('email').value;
     if (email) document.getElementById('reset-email').value = email;
   });
 
   document.getElementById('back-to-login').addEventListener('click', () => {
-    document.getElementById('reset-view').style.display = 'none';
-    document.getElementById('login-view').style.display = 'block';
+    showView('login-view');
   });
 
   // Salasanan palautus
@@ -346,7 +405,7 @@
     setLoading(btn, true, 'Lähetetään...');
 
     const { error } = await _sbAuth.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin + window.location.pathname.replace('login.html', '') + 'login.html'
+      redirectTo: window.location.origin + window.location.pathname.replace(/[^/]*$/, '') + 'login.html'
     });
 
     if (error) {
@@ -355,6 +414,28 @@
       showMessage('reset-msg', 'Palautuslinkki lähetetty! Tarkista sähköpostisi.', 'success');
     }
     setLoading(btn, false, 'Lähetä palautuslinkki');
+  });
+
+  // Uuden salasanan tallennus
+  document.getElementById('newpw-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('newpw-btn');
+    const pw = document.getElementById('new-password').value;
+    if (pw.length < 10) { showMessage('newpw-msg', 'Salasanassa pitää olla vähintään 10 merkkiä.', 'error'); return; }
+    if (pw !== document.getElementById('new-password2').value) { showMessage('newpw-msg', 'Salasanat eivät ole samat.', 'error'); return; }
+
+    setLoading(btn, true, 'Tallennetaan...');
+    const { error } = await _sbAuth.auth.updateUser({ password: pw });
+    if (error) {
+      const msg = error.code === 'same_password' ? 'Uusi salasana ei voi olla sama kuin vanha.'
+        : error.code === 'weak_password' ? 'Salasana on liian heikko. Kokeile pidempää.'
+        : 'Tallennus epäonnistui: ' + error.message;
+      showMessage('newpw-msg', msg, 'error');
+      setLoading(btn, false, 'Tallenna salasana');
+    } else {
+      showMessage('newpw-msg', 'Salasana vaihdettu.', 'success');
+      setTimeout(redirectAfterLogin, 800);
+    }
   });
 </script>
 </body>

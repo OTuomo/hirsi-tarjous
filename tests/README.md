@@ -19,6 +19,7 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 | `tarjous/` (myymäläostos) | `test_myymalaostos.py`: myymälän ostos tarjouslomakkeella — sovitut asiat ja tilausvahvistus piilossa, tulostuu kuittina ilman kysymystä; tavallinen tarjous kysyy ja tulostaa asiat | 56 | 17.12.2026 |
 | `tarjous/` (myymälän tallennus) | `test_myymala_tallennus.py`: `orders/myymala.html` — epäonnistunut tallennus näkyy virheenä (myös tyhjä vastaus), uuden ostoksen luonti single-flight (1 POST), tallennus ennen kuittia ja pakkauslistaa (epäonnistuessa ei avata), mallin tallennusvirhe näkyy (myymala + tarjous) | 28 | 18.12.2026 |
 | `kanta/` (tilausvahvistus) | `test_tilausvahvistus.mjs`: `agreed_items` + `order_confirmed_on` -migraatio ja peruutus PGlitellä, triggeri (Tilattu/Valmis, ei mallille/myymälälle) | 28 | 17.12.2026 |
+| `kirjautuminen/` | `test_kirjautuminen.py`: oikea supabase-js, verkkokutsut mockattu. Kirjautuminen ja paluuosoite (`?id=` säilyy), `?next=` vain omiin sivuihin, salasanan palautus alusta loppuun, kuskisivu, julkaistavan kansion tarkistus (ei github.io-viittauksia eikä salasanoja, linkit ehjiä, `_redirects`, `_headers`, `404.html`). Ajetaan sekä GitHub- että Cloudflare-tyylisillä osoitteilla | 74 | 26.12.2026 |
 
 ## Ajo
 
@@ -36,6 +37,7 @@ python3 tests/tulosteet/test_sivunvaihto.py
 python3 tests/tarjous/test_sovitut_asiat.py   # kestää ~2 min (autosave-viiveet)
 python3 tests/tarjous/test_myymalaostos.py
 python3 tests/tarjous/test_myymala_tallennus.py
+npm i --prefix /tmp/sb @supabase/supabase-js@2 && SUPABASE_JS=/tmp/sb/node_modules/@supabase/supabase-js/dist/umd/supabase.js python3 tests/kirjautuminen/test_kirjautuminen.py
 cd tests/kanta && npm install && node test_v5.mjs && node test_v6.mjs && node test_v7.mjs && node test_tilausvahvistus.mjs   # kanta-SQL (Node 18+)
 ```
 
