@@ -99,8 +99,8 @@ with sync_playwright() as p:
         check(f'{T}: kirjautumisen jälkeen sama tarjous (?id= ja muut parametrit säilyvät)', re.search(r'/tarjous(\.html)?\?id=abc-123&x=1$', pg.url), pg.url)
         pg.wait_for_timeout(500); check(f'{T}: ei jää kirjautumissilmukkaan', '/tarjous' in pg.url and 'login' not in pg.url, pg.url)
         # Jo kirjautunut avaa kirjautumissivun -> etusivulle
-        pg.goto(s.url('login.html')); ok = wait(pg, lambda: '/tarjoukset' in pg.url)
-        check(f'{T}: jo kirjautunut ohjautuu tarjouksiin', ok, pg.url)
+        pg.goto(s.url('login.html')); ok = wait(pg, lambda: '/etusivu' in pg.url)
+        check(f'{T}: jo kirjautunut ohjautuu etusivulle', ok, pg.url)
         # Uloskirjautuminen
         pg.wait_for_selector('#auth-user-info button', state='attached'); pg.evaluate("() => document.querySelector('#auth-user-info button').click()")
         check(f'{T}: uloskirjautuminen vie kirjautumiseen', wait(pg, lambda: '/login' in pg.url), pg.url)
@@ -114,8 +114,8 @@ with sync_playwright() as p:
         # 3. ?next= vain oman kansion sivuihin
         for bad in ['https://paha.example/x', '//paha.example', '/\\\\paha.example', 'javascript:window.__xss=1', 'data:text/html,x', '../../muu/tarjous.html', 'login.html', 'http://otuomo.test@paha.example/', '']:
             s, ctx, pg, errs = fresh(); pg.goto(s.url('login.html') + '?next=' + quote(bad, safe='')); login(pg)
-            ok = wait(pg, lambda: '/tarjoukset' in pg.url, 3000)
-            check(f'{T}: next={bad!r} -> tarjoukset', ok and pg.url.startswith(s.base) and not s.external and not pg.evaluate('() => window.__xss'), (pg.url, s.external)); ctx.close()
+            ok = wait(pg, lambda: '/etusivu' in pg.url, 3000)
+            check(f'{T}: next={bad!r} -> etusivu', ok and pg.url.startswith(s.base) and not s.external and not pg.evaluate('() => window.__xss'), (pg.url, s.external)); ctx.close()
         for good in ['varasto.html?tab=inv', 'varasto?tab=inv', 'print_quote.html?id=1&prices=1']:
             s, ctx, pg, errs = fresh(); pg.goto(s.url('login.html') + '?next=' + quote(good, safe='')); login(pg)
             want = good.split('?'); ok = wait(pg, lambda: want[0].replace('.html', '') in urlparse(pg.url).path and pg.url.endswith('?' + want[1]), 3000)
@@ -142,8 +142,8 @@ with sync_playwright() as p:
             s.put_error = (422, {'code': 422, 'error_code': 'same_password', 'msg': 'New password should be different'})
             pg.fill('#new-password2', 'pitka-salasana-1'); pg.click('#newpw-btn'); wait(pg, lambda: 'sama kuin vanha' in pg.inner_text('#newpw-msg'))
             check(f'{T}: kannan virhe näkyy suomeksi, ei ohjausta', 'sama kuin vanha' in pg.inner_text('#newpw-msg') and '/login' in pg.url, pg.inner_text('#newpw-msg'))
-            s.put_error = None; pg.click('#newpw-btn'); ok = wait(pg, lambda: '/tarjoukset' in pg.url)
-            check(f'{T}: tallennus -> salasana kantaan ja tarjouksiin', ok and puts()[-1][3].get('password') == 'pitka-salasana-1', (pg.url, len(puts())))
+            s.put_error = None; pg.click('#newpw-btn'); ok = wait(pg, lambda: '/etusivu' in pg.url)
+            check(f'{T}: tallennus -> salasana kantaan ja etusivulle', ok and puts()[-1][3].get('password') == 'pitka-salasana-1', (pg.url, len(puts())))
         ctx.close()
         s, ctx, pg, errs = fresh(); pg.goto(s.url('login.html') + '#error=access_denied&error_code=otp_expired&error_description=x'); pg.wait_for_timeout(700)
         check(f'{T}: vanhentunut linkki -> ohje tilata uusi', 'vanhentunut' in pg.inner_text('#reset-msg') if pg.is_visible('#reset-form') else False); ctx.close()
@@ -171,8 +171,8 @@ with sync_playwright() as p:
     links = {(n, m) for n, t in txt.items() for m in re.findall(r'''["'`/]([a-z_]+\.html)''', t)}
     check('kaikki sivulinkit osoittavat olemassa olevaan sivuun', not [l for l in links if not (ROOT / l[1]).exists()], [l for l in links if not (ROOT / l[1]).exists()])
     rd = lambda n: (ROOT / n).read_text(encoding='utf-8') if (ROOT / n).exists() else ''
-    check('_redirects: juuri -> tarjoukset', rd('_redirects').split() == ['/', '/tarjoukset', '302'])
+    check('_redirects: juuri -> etusivu', rd('_redirects').split() == ['/', '/etusivu', '302'])
     check('_headers: noindex', rd('_headers') == '/*\n  X-Robots-Tag: noindex\n')
-    check('404.html: linkki tarjouksiin', 'href="/tarjoukset"' in rd('404.html'))
+    check('404.html: linkki etusivulle', 'href="/etusivu"' in rd('404.html'))
     b.close()
 print(f'\n{sum(res)}/{len(res)} OK'); sys.exit(0 if all(res) else 1)

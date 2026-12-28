@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-26 12:45 — salasanan palautus loppuun asti, turvallinen paluuosoite -->
+<!-- Claude-versio: 2026-12-28 11:21 — kirjautumisen jälkeen etusivulle -->
 <html lang="fi">
 <head>
   <meta charset="UTF-8" />
@@ -330,7 +330,7 @@
   // ?next= hyväksytään vain, jos se on tämän kansion oma sivu (tarjous.html?id=… tai tarjous?id=…).
   // Muuten linkillä login.html?next=https://… voisi ohjata käyttäjän vieraalle sivulle.
   function safeNext(next) {
-    if (!next) return 'tarjoukset.html';
+    if (!next) return 'etusivu.html';
     try {
       const here = new URL('.', window.location.href);
       const url = new URL(next, here);
@@ -339,9 +339,9 @@
         && url.pathname.startsWith(here.pathname)
         && /^[a-z0-9_-]+(\.html)?$/i.test(page)
         && !/^login(\.html)?$/i.test(page);
-      return ok ? page + url.search + url.hash : 'tarjoukset.html';
+      return ok ? page + url.search + url.hash : 'etusivu.html';
     } catch (e) {
-      return 'tarjoukset.html';
+      return 'etusivu.html';
     }
   }
 

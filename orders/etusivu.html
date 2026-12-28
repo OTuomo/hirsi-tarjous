@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<!-- Claude-versio: 2026-12-28 11:21 — uusi etusivu -->
+<html lang="fi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Etusivu — Okkosen Puutuote</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="auth-guard.js"></script>
+<!-- Suunnitelma ja päätökset: projektin claude/ETUSIVU_suunnitelma_2026-12-26.md.
+     Tällä sivulla EI näytetä euroja eikä laskutusta (Tomi 28.12.2026): asiakas voi olla selän takana,
+     ja laskut merkitään Procountoriin. Älä hae summia edes piiloon. -->
+<style>
+  :root {
+    --bg:        #faf7f2;
+    --bg2:       #f3ede4;
+    --bg3:       #ede4d8;
+    --panel:     #ffffff;
+    --border:    #e0d4c4;
+    --border2:   #cfc0ac;
+    --accent:    #d97706;
+    --accent-dim:#b45309;
+    --accent-bg: rgba(217,119,6,0.10);
+    --text:      #2a1f14;
+    --text-mid:  #6b4f38;
+    --text-dim:  #846b58;
+    --ordered-bg:#dbeafe;
+    --ordered-fg:#1d4ed8;
+    --completed-bg:#dcfce7;
+    --completed-fg:#15803d;
+    --milestone-bg: #e0e7ff;
+    --milestone-fg: #4338ca;
+    --late-bg:   #fee2e2;
+    --late-fg:   #b91c1c;
+    --shadow:    0 1px 4px rgba(100,60,20,0.08);
+    --radius:    6px;
+    --mono:      'IBM Plex Mono', monospace;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  body { background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', sans-serif; font-size: 14px; min-height: 100vh; }
+  a { color: inherit; text-decoration: none; }
+  a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ── HEADER (sama kuin kalenterissa) ── */
+  header { background: var(--panel); border-bottom: 2px solid var(--accent); padding: 10px 24px; display: flex; align-items: center; gap: 16px; position: sticky; top: 0; z-index: 100; box-shadow: var(--shadow); }
+  header .logo { height: 32px; width: auto; display: block; }
+  header h1 { font-size: 16px; font-weight: 500; }
+  .header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .nav-menu-wrap { position: relative; }
+  .nav-btn { background: var(--bg2); border: 1px solid var(--border2); color: var(--text); font-family: var(--mono); font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 4px; cursor: pointer; letter-spacing: .04em; white-space: nowrap; }
+  .nav-btn:hover { background: var(--bg3); }
+  .nav-dropdown { display: none; position: absolute; top: calc(100% + 6px); left: 0; background: var(--panel); border: 1px solid var(--border2); border-radius: var(--radius); min-width: 200px; z-index: 999; box-shadow: 0 4px 16px rgba(100,60,20,0.15); overflow: hidden; }
+  .nav-dropdown.open { display: block; }
+  .nav-section-label { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); padding: 8px 14px 4px; }
+  .nav-item { display: block; padding: 8px 14px; font-family: var(--mono); font-size: 12px; }
+  .nav-item:hover { background: var(--accent-bg); color: var(--accent); }
+  .nav-item.current { color: var(--accent); font-weight: 600; }
+
+  /* ── ASETTELU ── */
+  .page { max-width: 1200px; margin: 0 auto; padding: 20px 24px 40px; }
+  .today { font-size: 20px; font-weight: 600; margin-bottom: 14px; }
+  .today span { font-family: var(--mono); font-size: 14px; font-weight: 500; color: var(--text-dim); margin-left: 8px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 28px; align-items: start; }
+  section { margin-bottom: 26px; }
+  .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .sec-head h2 { font-size: 15px; font-weight: 600; }
+  .sec-head h2 .n { font-family: var(--mono); font-weight: 500; color: var(--text-dim); margin-left: 4px; }
+  .sec-head a { font-size: 13px; color: var(--accent-dim); padding: 4px 0; white-space: nowrap; }
+  .sec-head a:hover { text-decoration: underline; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+  .note { padding: 14px 16px; color: var(--text-dim); font-size: 13px; }
+  .note.err { color: var(--late-fg); }
+
+  /* ── PIKANAPIT ── */
+  .quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 26px; }
+  .quick a { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 64px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--border2); border-radius: var(--radius); box-shadow: var(--shadow); font-size: 16px; font-weight: 600; }
+  .quick a .i { font-size: 22px; line-height: 1; }
+  .quick a:hover { border-color: var(--accent); background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--panel); }
+  .quick a.primary { background: var(--accent-dim); border-color: var(--accent-dim); color: #fff; }
+  .quick a.primary:hover { background: #92400e; border-color: #92400e; }
+
+  /* ── TILAUKSET ── */
+  .order { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 14px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .order:last-child { border-bottom: none; }
+  .order:hover, .nw a:hover, .task:hover, .ev:hover { background: var(--accent-bg); }
+  .wk { font-family: var(--mono); font-size: 15px; font-weight: 600; }
+  .wk small { display: block; font-size: 12px; font-weight: 400; color: var(--text-dim); margin-top: 2px; }
+  .wk.late { color: var(--late-fg); }
+  .who { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+  .who small { font-family: var(--mono); font-weight: 400; font-size: 12px; color: var(--text-dim); margin-left: 6px; white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .chip { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; line-height: 1.3; padding: 3px 8px; border-radius: 4px; background: var(--milestone-bg); color: var(--milestone-fg); white-space: nowrap; }
+  .chip.late { background: var(--late-bg); color: var(--late-fg); font-weight: 600; }
+  .chip.done { background: var(--completed-bg); color: var(--completed-fg); }
+  .muted { font-size: 12.5px; color: var(--text-dim); margin-top: 5px; }
+  .noweek { margin-top: 14px; }
+  .noweek summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 14px; }
+  .noweek summary .n { font-family: var(--mono); font-weight: 500; color: var(--text-dim); }
+  .nw { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--border); padding: 6px 0; }
+  .nw a { padding: 8px 16px; min-width: 0; overflow-wrap: anywhere; }
+  .nw a small { display: block; font-family: var(--mono); font-size: 12px; color: var(--text-dim); }
+
+  /* ── SEURAAVAT VIIKOT ── */
+  .week { padding: 10px 16px 12px; border-bottom: 1px solid var(--border); }
+  .week:last-child { border-bottom: none; }
+  .week-h { font-family: var(--mono); font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  .week-h span { font-weight: 400; color: var(--text-dim); margin-left: 6px; }
+  .week-h em { font-style: normal; font-weight: 600; color: var(--accent-dim); margin-left: 6px; }
+  .ev { display: flex; gap: 8px; padding: 6px 8px; margin: 0 -8px; border-radius: 4px; }
+  .ev .t { min-width: 0; overflow-wrap: anywhere; }
+  .ev .t b { font-weight: 600; }
+  .ev .t small { font-size: 12.5px; color: var(--text-dim); }
+  .none { color: var(--text-dim); font-size: 13px; }
+
+  /* ── TEHTÄVÄT ── */
+  .task { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .task:last-child { border-bottom: none; }
+  .task .t { min-width: 0; overflow-wrap: anywhere; }
+  .task .d { font-family: var(--mono); font-size: 12.5px; color: var(--text-dim); white-space: nowrap; }
+  .task .d.late { color: var(--late-fg); font-weight: 600; }
+
+  /* ── MÄÄRÄT JA SIVUT ── */
+  .counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .counts a { text-align: center; padding: 12px 4px; border-right: 1px solid var(--border); }
+  .counts a:last-child { border-right: none; }
+  .counts a:hover { background: var(--accent-bg); }
+  .counts b { display: block; font-family: var(--mono); font-size: 20px; font-weight: 600; }
+  .counts span { font-size: 12px; color: var(--text-dim); }
+  .links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .links a { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 11px 12px; font-size: 14px; }
+  .links a:hover { border-color: var(--accent); }
+
+  @media (max-width: 900px) { .cols { grid-template-columns: 1fr; gap: 0; } }
+  @media (max-width: 640px) {
+    header { padding: 8px 12px; gap: 10px; }
+    .header-right { overflow-x: auto; min-width: 0; }
+    .header-right::-webkit-scrollbar { display: none; }
+    #auth-user-info span { display: none; }   /* sähköposti pois, jotta Kirjaudu ulos mahtuu */
+    #auth-user-info button { white-space: nowrap; }
+    .page { padding: 16px 12px 32px; }
+    .today { font-size: 18px; }
+    .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .quick a { min-height: 58px; font-size: 15px; justify-content: flex-start; }
+    .order { grid-template-columns: 1fr; padding: 12px; }
+    .wk small { display: inline; margin-left: 8px; }
+    .week, .task, .note, .noweek summary { padding-left: 12px; padding-right: 12px; }
+    .nw { grid-template-columns: 1fr; }
+    .nw a { padding: 9px 12px; }
+    .links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .counts span { font-size: 11.5px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="etusivu.html"><img src="okkonenlogopuu.svg" alt="Okkosen Puutuote" class="logo"></a>
+  <div class="nav-menu-wrap">
+    <button class="nav-btn" onclick="toggleNav(event)">☰ Valikko</button>
+    <div class="nav-dropdown" id="navDropdown">
+      <div class="nav-section-label">Sivut</div>
+      <a class="nav-item current" href="etusivu.html">🏠 Etusivu</a>
+      <a class="nav-item" href="asiakkaat.html">👤 Asiakkaat</a>
+      <a class="nav-item" href="hinnasto.html">📦 Hinnasto</a>
+      <a class="nav-item" href="tarjoukset.html">📋 Tarjoukset</a>
+      <a class="nav-item" href="tarjous.html">✏️ Uusi tarjous</a>
+      <a class="nav-item" href="myymala.html">🏪 Myymälä</a>
+      <a class="nav-item" href="varasto.html">🏗️ Varasto</a>
+      <a class="nav-item" href="kalenteri.html">📅 Kalenteri</a>
+      <a class="nav-item" href="todo.html">✅ Muistilista</a>
+      <a class="nav-item" href="laskutus.html">💰 Laskutus</a>
+      <a class="nav-item" href="metsalog.html">🌲 Metsälog</a>
+    </div>
+  </div>
+  <h1>Etusivu</h1>
+  <div class="header-right"></div>
+</header>
+
+<main class="page">
+  <div class="today" id="today"></div>
+
+  <nav class="quick" aria-label="Pikanapit">
+    <a class="primary" href="tarjous.html"><span class="i">✏️</span>Uusi tarjous</a>
+    <a href="myymala.html"><span class="i">🏪</span>Myymälä</a>
+    <a href="kalenteri.html"><span class="i">📅</span>Kalenteri</a>
+    <a href="varasto.html"><span class="i">🏗️</span>Varasto</a>
+  </nav>
+
+  <div class="cols">
+    <div>
+      <section>
+        <div class="sec-head"><h2>Tilaukset<span class="n" id="ordersN"></span></h2><a href="tarjoukset.html?tila=ordered">Kaikki tilatut →</a></div>
+        <div id="orders"><div class="panel note">Ladataan…</div></div>
+      </section>
+    </div>
+    <div>
+      <section>
+        <div class="sec-head"><h2>Seuraavat 4 viikkoa</h2><a href="kalenteri.html">Kalenteri →</a></div>
+        <div class="panel" id="weeks"><div class="note">Ladataan…</div></div>
+      </section>
+      <section>
+        <div class="sec-head"><h2>Avoimet tehtävät<span class="n" id="tasksN"></span></h2><a href="todo.html">Muistilista →</a></div>
+        <div class="panel" id="tasks"><div class="note">Ladataan…</div></div>
+      </section>
+      <section>
+        <div class="sec-head"><h2>Tarjoukset tiloittain</h2><a href="tarjoukset.html">Tarjoukset →</a></div>
+        <div class="panel" id="counts"><div class="note">Ladataan…</div></div>
+      </section>
+      <section>
+        <div class="sec-head"><h2>Muut sivut</h2></div>
+        <div class="links">
+          <a href="tarjoukset.html">📋 Tarjoukset</a>
+          <a href="asiakkaat.html">👤 Asiakkaat</a>
+          <a href="hinnasto.html">📦 Hinnasto</a>
+          <a href="todo.html">✅ Muistilista</a>
+          <a href="laskutus.html">💰 Laskutus</a>
+          <a href="metsalog.html">🌲 Metsälog</a>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+const WEEKS_AHEAD = 4;      // kuluva viikko + 3 seuraavaa
+const MAX_TASKS = 8;
+const MILESTONES = {        // samat nimet ja merkit kuin kalenterissa
+  piirustukset: ['🖼️', 'Piirustukset'],
+  ikkuna_ovi:   ['🪟', 'Ikkuna/ovi'],
+  puuosat:      ['🪵', 'Puuosat'],
+  tuotanto:     ['🏭', 'Tuotanto'],
+};
+const DELIVERY_FI = { hirsitoimitus: 'Hirsitoimitus', puuosatoimitus: 'Puuosatoimitus', valmistoimitus: 'Valmistoimitus', nouto: 'Nouto tehtaalta', toimitettu: 'Toimitettu' };
+const STATES = [['DRAFT', 'Luonnos'], ['IN_PROGRESS', 'Kesken'], ['QUOTED', 'Tarjottu'], ['ORDERED', 'Tilattu'], ['COMPLETED', 'Valmis']];
+const DAYS_FI = ['Sunnuntai', 'Maanantai', 'Tiistai', 'Keskiviikko', 'Torstai', 'Perjantai', 'Lauantai'];
+
+function toggleNav(e) { e.stopPropagation(); document.getElementById('navDropdown').classList.toggle('open'); }
+document.addEventListener('click', () => document.getElementById('navDropdown').classList.remove('open'));
+
+// Kaikki kannasta tuleva teksti menee textContentin kautta, ei koskaan innerHTML:ään.
+function el(tag, cls, ...kids) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  kids.forEach(k => { if (k != null && k !== '') n.append(k); });
+  return n;
+}
+function link(href, cls, ...kids) { const a = el('a', cls, ...kids); a.href = href; return a; }
+function put(id, ...kids) { document.getElementById(id).replaceChildren(...kids); }
+
+// ── Viikot (ISO). Avain "YYYY-WW" nollatäytteellä, joten avaimia voi verrata merkkijonoina. ──
+function weekKey(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const y = d.getUTCFullYear();
+  return y + '-' + String(Math.ceil(((d - Date.UTC(y, 0, 1)) / 86400000 + 1) / 7)).padStart(2, '0');
+}
+function cleanWeek(wk) {
+  const m = /^(\d{4})-(\d{1,2})$/.exec(String(wk || '').trim());
+  return m && +m[2] >= 1 && +m[2] <= 53 ? m[1] + '-' + m[2].padStart(2, '0') : null;
+}
+function weekNo(key) { return 'vko ' + parseInt(key.slice(5), 10); }
+function weekRange(key) {
+  const jan4 = new Date(+key.slice(0, 4), 0, 4);
+  const mon = new Date(+key.slice(0, 4), 0, 4 - ((jan4.getDay() || 7) - 1) + (parseInt(key.slice(5), 10) - 1) * 7);
+  const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+  const a = mon.getDate() + '.' + (mon.getMonth() === sun.getMonth() ? '' : (mon.getMonth() + 1) + '.');
+  return a + '–' + sun.getDate() + '.' + (sun.getMonth() + 1) + '.';
+}
+function dateKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function dateFi(s) { const [y, m, d] = s.split('-').map(Number); return d + '.' + m + '.' + (y === new Date().getFullYear() ? '' : y); }
+
+const customer = q => (q.customers && q.customers.name) || 'Ei asiakasta';
+const quoteUrl = q => 'tarjous.html?id=' + encodeURIComponent(q.id);
+
+// ── Tilaukset ──
+function chip(m, now) {
+  const [icon, name] = MILESTONES[m.milestone_type] || ['📌', m.milestone_type];
+  const wk = cleanWeek(m.target_week), late = wk && wk < now;
+  const c = el('span', 'chip' + (late ? ' late' : ''), icon + ' ' + name + (wk ? ' ' + weekNo(wk) : ''));
+  if (late) c.title = 'Suunniteltu viikko ' + weekNo(wk).slice(4) + '/' + wk.slice(0, 4) + ' on jo mennyt';
+  return c;
+}
+function renderOrders(orders, now) {
+  document.getElementById('ordersN').textContent = ' ' + orders.length;
+  const timed = orders.filter(o => o.week).sort((a, b) => a.week < b.week ? -1 : a.week > b.week ? 1 : customer(a).localeCompare(customer(b), 'fi'));
+  const loose = orders.filter(o => !o.week).sort((a, b) => customer(a).localeCompare(customer(b), 'fi'));
+  const out = [];
+
+  const box = el('div', 'panel');
+  if (!timed.length) box.append(el('div', 'note', orders.length ? 'Yhdelläkään tilauksella ei ole toimitusviikkoa.' : 'Ei avoimia tilauksia.'));
+  timed.forEach(o => {
+    const late = o.week < now, ms = o.order_milestones || [], open = ms.filter(m => !m.is_done);
+    const sameYear = o.week.slice(0, 4) === now.slice(0, 4);
+    const wk = el('div', 'wk' + (late ? ' late' : ''), weekNo(o.week) + (sameYear ? '' : '/' + o.week.slice(0, 4)), el('small', '', weekRange(o.week)));
+    const body = el('div', '', el('div', 'who', customer(o) + ' ', o.quote_number ? el('small', '', o.quote_number) : null));
+    const info = [late ? 'Toimitusviikko on mennyt' : '', DELIVERY_FI[o.delivery_type] || ''].filter(Boolean).join(' · ');
+    if (info) body.append(el('div', 'muted', info));
+    if (open.length) {
+      const order = Object.keys(MILESTONES);
+      open.sort((a, b) => (cleanWeek(a.target_week) || '9') < (cleanWeek(b.target_week) || '9') ? -1 : (cleanWeek(a.target_week) || '9') > (cleanWeek(b.target_week) || '9') ? 1 : order.indexOf(a.milestone_type) - order.indexOf(b.milestone_type));
+      body.append(el('div', 'chips', ...open.map(m => chip(m, now))));
+    } else if (ms.length) body.append(el('div', 'chips', el('span', 'chip done', '✓ Välivaiheet tehty')));
+    else body.append(el('div', 'muted', 'Ei välivaiheita'));
+    box.append(link(quoteUrl(o), 'order', wk, body));
+  });
+  out.push(box);
+
+  if (loose.length) {
+    const old = document.querySelector('.noweek');
+    const d = el('details', 'panel noweek', el('summary', '', 'Toimitusviikko puuttuu ', el('span', 'n', String(loose.length))),
+      el('div', 'nw', ...loose.map(o => link(quoteUrl(o), '', customer(o), el('small', '', o.quote_number || '—')))));
+    d.open = old ? old.open : window.innerWidth > 640;   // puhelimella kiinni, ettei lista työnnä muuta alas
+    out.push(d);
+  }
+  put('orders', ...out);
+}
+
+// ── Seuraavat 4 viikkoa: toimitukset (tilatut + valmiit) ja tilausten tekemättömät välivaiheet ──
+function renderWeeks(orders, completed, today) {
+  const rows = [];
+  for (let i = 0; i < WEEKS_AHEAD; i++) {
+    const key = weekKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() + i * 7));
+    const evs = [];
+    orders.concat(completed).filter(q => q.week === key).forEach(q => evs.push(link(quoteUrl(q), 'ev', '🚚', el('span', 't', el('b', '', customer(q)), el('small', '', ' · Toimitus' + (q.status === 'COMPLETED' ? ' (valmis)' : ''))))));
+    orders.forEach(q => (q.order_milestones || []).filter(m => !m.is_done && cleanWeek(m.target_week) === key).forEach(m => {
+      const [icon, name] = MILESTONES[m.milestone_type] || ['📌', m.milestone_type];
+      evs.push(link(quoteUrl(q), 'ev', icon, el('span', 't', el('b', '', customer(q)), el('small', '', ' · ' + name))));
+    }));
+    rows.push(el('div', 'week', el('div', 'week-h', weekNo(key) + ' ', el('span', '', weekRange(key)), i === 0 ? el('em', '', ' tämä viikko') : null),
+      ...(evs.length ? evs : [el('div', 'none', 'Ei toimituksia eikä välivaiheita')])));
+  }
+  put('weeks', ...rows);
+}
+
+// ── Tehtävät: omat + yhteiset, kuten muistilistalla ──
+function renderTasks(todos, today) {
+  document.getElementById('tasksN').textContent = ' ' + todos.length;
+  if (!todos.length) { put('tasks', el('div', 'note', 'Ei avoimia tehtäviä.')); return; }
+  const t0 = dateKey(today);
+  const list = todos.slice().sort((a, b) => (a.due_date || '9') < (b.due_date || '9') ? -1 : (a.due_date || '9') > (b.due_date || '9') ? 1 : 0);
+  const rows = list.slice(0, MAX_TASKS).map(t => {
+    const when = !t.due_date ? '' : t.due_date === t0 ? 'tänään' : dateFi(t.due_date);
+    return link('todo.html', 'task', el('span', 't', t.title || '(nimetön)'), when ? el('span', 'd' + (t.due_date < t0 ? ' late' : ''), when) : null);
+  });
+  if (list.length > MAX_TASKS) rows.push(link('todo.html', 'task', el('span', 'none', '+ ' + (list.length - MAX_TASKS) + ' muuta')));
+  put('tasks', ...rows);
+}
+
+function renderCounts(counts) {
+  const g = el('div', 'counts', ...STATES.map(([s, name], i) => link('tarjoukset.html?tila=' + s.toLowerCase(), '', el('b', '', String(counts[i])), el('span', '', name))));
+  put('counts', g);
+}
+
+// ── Haku. Jokainen osio epäonnistuu erikseen, eikä virhe koskaan näytä tyhjältä listalta. ──
+const db = window._supabaseClient;
+let loadedAt = 0;
+const must = r => { if (r.error) throw r.error; return r; };
+function failed(id, e) {
+  console.error(id, e);
+  put(id, el('div', (id === 'orders' ? 'panel ' : '') + 'note err', 'Lataus epäonnistui. Päivitä sivu.'));
+}
+async function load() {
+  loadedAt = Date.now();
+  const today = new Date(), now = weekKey(today);
+  document.getElementById('today').replaceChildren(DAYS_FI[today.getDay()] + ' ' + today.getDate() + '.' + (today.getMonth() + 1) + '.' + today.getFullYear() + ' ', el('span', '', weekNo(now)));
+
+  const quotes = db.from('quotes')
+    .select('id, quote_number, status, delivery_week, delivery_type, customers(name), order_milestones(milestone_type, target_week, is_done)')
+    .in('status', ['ORDERED', 'COMPLETED']).not('is_template', 'is', true).is('deleted_at', null)
+    .or('status.eq.ORDERED,delivery_week.not.is.null')
+    .then(must).then(({ data }) => {
+      const all = data.map(q => ({ ...q, week: cleanWeek(q.delivery_week) }));
+      const orders = all.filter(q => q.status === 'ORDERED');
+      renderOrders(orders, now);
+      renderWeeks(orders, all.filter(q => q.status === 'COMPLETED'), today);
+    }).catch(e => { document.getElementById('ordersN').textContent = ''; failed('orders', e); failed('weeks', e); });
+
+  const uid = window._currentUser && window._currentUser.id;
+  const todos = db.from('todos').select('id, title, due_date, is_shared, user_id')
+    .eq('is_done', false).or('is_shared.eq.true' + (uid ? ',user_id.eq.' + uid : ''))
+    .then(must).then(({ data }) => renderTasks(data, today))
+    .catch(e => { document.getElementById('tasksN').textContent = ''; failed('tasks', e); });
+
+  // Samat säännöt kuin tarjoukset.html:n laskureissa, jotta luku täsmää listaan, johon se vie.
+  const counts = Promise.all(STATES.map(([s]) => db.from('quotes').select('id', { count: 'exact', head: true })
+    .eq('status', s).not('is_template', 'is', true).is('deleted_at', null).then(must).then(r => { if (r.count == null) throw new Error('count'); return r.count; })))
+    .then(renderCounts).catch(e => failed('counts', e));
+
+  await Promise.all([quotes, todos, counts]);
+}
+window._authReady.then(load);
+
+// Välilehti jää usein auki yön yli: päivitetään, kun siihen palataan.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && loadedAt && Date.now() - loadedAt > 60000) load();
+});
+window.addEventListener('pageshow', e => { if (e.persisted && loadedAt) load(); });
+</script>
+</body>
+</html>
