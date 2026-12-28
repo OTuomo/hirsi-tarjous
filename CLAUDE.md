@@ -108,7 +108,7 @@ aloituslause seuraavaan chattiin. Isot dokumentit kirjoitetaan projektiin tiedos
 - Suunnitellaan ensin, koodataan vasta Tomin hyväksynnän jälkeen. Kysy aina kun jokin on epäselvää tai muutos voi vaikuttaa muualle.
 - Kanta ensin (migraatio + PGlite-testi + pg_dump), sitten sivut. Sivujen pitää toimia myös ennen migraatiota, jos mahdollista.
 - Jokainen muutos testataan: Playwright + mock-Supabase (`tests/`), kanta PGlitellä; lisäksi negatiivinen kontrolli (uusi testi vanhaa koodia vastaan).
-- Ei jaettuja JS-moduuleita (jokainen sivu itsenäinen; common.js suunnitteilla). Käyttäjän tekstit DOM-kutsuilla tai `esc()`:llä, `.select()`-tarkistus kirjoituksissa.
+- Jaetut tiedostot: `orders/auth-guard.js` (kirjautuminen) ja `orders/nav.js` (valikko, 28.12.2026: uusi sivu = yksi rivi sinne; muutoksen jälkeen `?v=`-numero joka sivulla). Muuten sivut ovat itsenäisiä (yhteiset laskentakaavat suunnitteilla). Käyttäjän tekstit DOM-kutsuilla tai `esc()`:llä, `.select()`-tarkistus kirjoituksissa.
 - Älä kovakoodaa ALV-kerrointa, kategorioita tai koodivälejä. Viikot `YYYY-WW` nollatäytettynä. Päivämäärät ilman `toISOString()`-ansaa.
 - Hinnastoon linkitetyn varastonimikkeen **nimi ja kategoria tulevat hinnastosta** (triggerit, migraatio v6).
 - Tyylit: tumma teema (tarjous, myymälä, tarjoukset, hinnasto, asiakkaat), vaalea (kalenteri, todo, varasto) — ks. `claude/CLAUDE_sivut.md`.

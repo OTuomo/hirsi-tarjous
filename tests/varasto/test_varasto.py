@@ -21,7 +21,7 @@ def route(r):
     if 'fonts.googleapis' in url or 'fonts.gstatic' in url: return r.fulfill(body='', content_type='text/css')
     if url.startswith('http://t.local/orders/'):
         f = ROOT / url.split('/orders/')[1].split('?')[0]
-        if f.exists(): return r.fulfill(body=f.read_bytes(), content_type='text/html' if f.suffix == '.html' else 'image/svg+xml')
+        if f.exists(): return r.fulfill(body=f.read_bytes(), content_type={'.html': 'text/html', '.js': 'application/javascript'}.get(f.suffix, 'image/svg+xml'))
     return r.abort()
 
 def log(pg): return pg.evaluate('window.__LOG')

@@ -92,6 +92,6 @@ with sync_playwright() as p:
         pg.screenshot(path=str(OUT / f'etusivu_{w}.png'), full_page=True); ctx.close()
     # Valikko: Etusivu joka sivulla
     for f in ['asiakkaat', 'hinnasto', 'kalenteri', 'laskutus', 'metsalog', 'myymala', 'tarjoukset', 'tarjous', 'todo', 'varasto']:
-        check(f'{f}: Etusivu valikossa', 'href="etusivu.html"' in (ROOT / f'{f}.html').read_text(encoding='utf-8'))
+        check(f'{f}: nav.js käytössä', 'src="nav.js?v=' in (ROOT / f'{f}.html').read_text(encoding='utf-8'))
     b.close()
 print(f'\n{sum(res)}/{len(res)} OK'); sys.exit(0 if all(res) else 1)

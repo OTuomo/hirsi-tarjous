@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-28 11:21 — uusi etusivu -->
+<!-- Claude-versio: 2026-12-28 12:01 — uusi etusivu, valikko nav.js:stä -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -160,19 +160,10 @@
   <div class="nav-menu-wrap">
     <button class="nav-btn" onclick="toggleNav(event)">☰ Valikko</button>
     <div class="nav-dropdown" id="navDropdown">
-      <div class="nav-section-label">Sivut</div>
-      <a class="nav-item current" href="etusivu.html">🏠 Etusivu</a>
-      <a class="nav-item" href="asiakkaat.html">👤 Asiakkaat</a>
-      <a class="nav-item" href="hinnasto.html">📦 Hinnasto</a>
-      <a class="nav-item" href="tarjoukset.html">📋 Tarjoukset</a>
-      <a class="nav-item" href="tarjous.html">✏️ Uusi tarjous</a>
-      <a class="nav-item" href="myymala.html">🏪 Myymälä</a>
-      <a class="nav-item" href="varasto.html">🏗️ Varasto</a>
-      <a class="nav-item" href="kalenteri.html">📅 Kalenteri</a>
-      <a class="nav-item" href="todo.html">✅ Muistilista</a>
-      <a class="nav-item" href="laskutus.html">💰 Laskutus</a>
-      <a class="nav-item" href="metsalog.html">🌲 Metsälog</a>
+      <!-- Sisältö tulee tiedostosta nav.js. Tämä linkki näkyy vain, jos se ei lataudu. -->
+      <a class="nav-item" href="etusivu.html">🏠 Etusivu</a>
     </div>
+    <script src="nav.js?v=1"></script>
   </div>
   <h1>Etusivu</h1>
   <div class="header-right"></div>
@@ -210,7 +201,7 @@
       </section>
       <section>
         <div class="sec-head"><h2>Muut sivut</h2></div>
-        <div class="links">
+        <div class="links" id="links">
           <a href="tarjoukset.html">📋 Tarjoukset</a>
           <a href="asiakkaat.html">👤 Asiakkaat</a>
           <a href="hinnasto.html">📦 Hinnasto</a>
@@ -390,7 +381,15 @@ async function load() {
 
   await Promise.all([quotes, todos, counts]);
 }
-window._authReady.then(load);
+// "Muut sivut" samasta listasta kuin valikko (nav.js), joten uusi sivu ilmestyy tänne itsestään. Pikanapit jätetään pois.
+function renderLinks() {
+  const nav = window.OKK_VALIKKO;
+  if (!nav) return;   // nav.js ei latautunut → sivun omat linkit jäävät
+  const quick = [...document.querySelectorAll('.quick a')].map(a => a.getAttribute('href'));
+  put('links', ...nav.sivutRoolille(nav.rooliKayttajasta(window._currentUser))
+    .filter(s => s.href !== 'etusivu.html' && !quick.includes(s.href)).map(s => link(s.href, '', s.label)));
+}
+window._authReady.then(() => { renderLinks(); load(); });
 
 // Välilehti jää usein auki yön yli: päivitetään, kun siihen palataan.
 document.addEventListener('visibilitychange', () => {

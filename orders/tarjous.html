@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-28 11:21 — Etusivu valikkoon -->
+<!-- Claude-versio: 2026-12-28 12:01 — valikko nav.js:stä -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -322,17 +322,10 @@
   <div class="nav-menu-wrap">
     <button class="nav-btn" onclick="toggleNav(event)">☰ Valikko</button>
     <div class="nav-dropdown" id="navDropdown">
-      <div class="nav-section-label">Sivut</div>
+      <!-- Sisältö tulee tiedostosta nav.js. Tämä linkki näkyy vain, jos se ei lataudu. -->
       <a class="nav-item" href="etusivu.html">🏠 Etusivu</a>
-      <a class="nav-item" href="asiakkaat.html">👤 Asiakkaat</a>
-      <a class="nav-item" href="hinnasto.html">📦 Hinnasto</a>
-      <a class="nav-item" href="tarjoukset.html">📋 Tarjoukset</a>
-      <a class="nav-item current" href="tarjous.html">✏️ Uusi Tarjous</a>
-      <a class="nav-item" href="myymala.html">🏪 Myymälä</a>
-      <a class="nav-item" href="varasto.html">🏗️ Varasto</a>
-      <a class="nav-item" href="kalenteri.html">📅 Kalenteri</a>
-      <a class="nav-item current" href="todo.html">✅ Muistilista</a>
     </div>
+    <script src="nav.js?v=1"></script>
   </div>
   <h1>Tarjous</h1>
   <div class="header-right">
