@@ -10,6 +10,7 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 | `kanta/` | Kanta-SQL PGlitellä: `schema_v4.sql` (rakenne 11.12., ei dataa) + `varasto_migraatio_v5.sql` + peruutus — tapahtumapäivä, arvo päivälle, lukitus, avaus, oikeudet | 69 | 11.12.2026 |
 | `kanta/` (v6) | `test_v6.mjs`: rakenne + v5 + `schema_v5_kytkenta.sql` (hinnasto↔varasto-triggerit ja -funktiot oikeasta kannasta 11.12.) + `varasto_migraatio_v6.sql` + peruutus — nimi hinnastosta, tuplanimi koodilla, tuplasuoja, kertakorjaus | 36 | 11.12.2026 |
 | `kanta/` (v7) | `test_v7.mjs`: `varasto_migraatio_v7.sql` + peruutus — `stock_create_item(p_kate_percent)`: kate ja myyntihinta hinnastoon, vanha kutsu ennallaan, nippu, virheelliset arvot, oikeudet | 21 | 23.12.2026 |
+| `kanta/` (v8) | `test_v8.mjs`: `varasto_migraatio_v8.sql` + peruutus — hinnastoon linkitetyn nipun arvo metreistä (€/jm, €/m), kpl- ja kuutiohinta ennallaan, muu yksikkö varoittaa, muut rivit täsmälleen samat, lukitus, turvatarkistukset. Negatiivinen kontrolli: `node test_v8.mjs --ilman-v8`. **Migraatiota ei ole vielä ajettu oikeaan kantaan** (ajetaan inventaarion lukituksen jälkeen) | 29 | 29.12.2026 |
 | `varastoarvo/` | `orders/print_varastoarvo.html` — arvo päivälle, lukitus, uudelleenlukitus, avaus, lukittu raportti, CSV + Excel (openpyxl), virheet, mobiili, tarkistuslista ennen lukitusta. Kiinteä data `value_lines_fixture.json` tuotetaan kanta-SQL:stä (`node test_v5.mjs --write-fixture`) | 84 | 11.12.2026, tarkistuslista 29.12. |
 | `hinnasto/` (opastus) | `test_opastus.py`: poisto → piilotus (käytön tarkistus varastosta, kokoonpanoista ja tarjouksista), kate puuttuu -kysymys ja -vihje, toimittajan numero väärässä kentässä, "Kate puuttuu" -välilehti, pysyvät virheilmoitukset suomeksi, käsin annettu hinta ei katoa avattaessa, mobiili | 94 | 29.12.2026 |
 | `varasto/` (opastus) | `test_opastus.py`: nimikkeen poisto + piilotus hinnastosta, "Onko se jokin näistä?" (`similarEntries`), kate puuttuu, määrän yksikkö ja arvo, rullat metreiksi, paikan vahvistus kerran päivässä, "Ei vielä laskettu" -lista, mobiili | 95 | 29.12.2026 |
@@ -51,7 +52,7 @@ python3 tests/tarjous/test_myymala_tallennus.py
 npm i --prefix /tmp/sb @supabase/supabase-js@2.121.0 && SUPABASE_JS=/tmp/sb/node_modules/@supabase/supabase-js/dist/umd/supabase.js python3 tests/kirjautuminen/test_kirjautuminen.py
 SUPABASE_JS=/tmp/sb/node_modules/@supabase/supabase-js/dist/umd/supabase.js python3 tests/etusivu/test_etusivu.py
 SUPABASE_JS=/tmp/sb/node_modules/@supabase/supabase-js/dist/umd/supabase.js python3 tests/valikko/test_valikko.py
-cd tests/kanta && npm install && node test_v5.mjs && node test_v6.mjs && node test_v7.mjs && node test_tilausvahvistus.mjs   # kanta-SQL (Node 18+)
+cd tests/kanta && npm install && node test_v5.mjs && node test_v6.mjs && node test_v7.mjs && node test_v8.mjs && node test_tilausvahvistus.mjs   # kanta-SQL (Node 18+)
 ```
 
 Tulostaa `PASS`/`FAIL` jokaisesta tarkistuksesta ja lopuksi `63/63 OK`. Kuvakaappaukset
