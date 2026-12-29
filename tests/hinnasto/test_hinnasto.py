@@ -254,6 +254,24 @@ with sync_playwright() as p:
     check('CSV-tuonti lähettää hinnat', i and [r['price'] for r in i[0]['payload']] == [3, 12] and '2 tuotetta tuotu' in toast(pg6), [i, toast(pg6)])
     check('Hintatesti: ei JS-virheitä', not errs6, errs6)
 
+    # 10a. Yksikkö säilyy muokattaessa (29.12.2026: "kpl" ei osunut valikon "Kpl"-arvoon → tallentui null)
+    def unit_tests():
+        q, e = new_page(b); q.set_default_timeout(3000)
+        def save(unit):
+            q.evaluate("(u) => { const p = allProducts.find(x => x.id === __IDS.P.rulla); p.unit = u; const d = __DB.products.find(x => x.id === p.id); if (d) d.unit = u; }", unit)
+            open_edit(q, 'rulla'); shown = q.input_value('#fUnit'); n0 = len(log(q))
+            q.click('#saveBtn'); q.wait_for_timeout(300)
+            u = [x['payload'] for x in log(q)[n0:] if x.get('table') == 'products' and x.get('op') == 'update']
+            return shown, (u[0].get('unit') if u else 'EI TALLENNETTU')
+        for unit, want in [('kpl', 'Kpl'), ('Kpl', 'Kpl'), ('jm', 'jm'), ('m²', 'm²'), ('m', 'm'), ('rll', 'rll'), (None, None)]:
+            got = save(unit); check(f'Yksikkö {unit!r} → tallentuu {want!r}', got == (want or '', want), got)
+        save('rll'); open_edit(q, 'vasta')
+        check('Yksikkö: edellisen tuotteen lisäyksikkö ei jää valikkoon', 'rll' not in q.eval_on_selector_all('#fUnit option', 'o => o.map(x => x.value)'))
+        q.evaluate('closeModal()'); save('rll'); q.evaluate('openNew()')
+        check('Yksikkö: uudella tuotteella tyhjä ja vakiovalikko', q.input_value('#fUnit') == '' and q.locator('#fUnit option').count() == 6)
+        check('Yksikkö: ei JS-virheitä', not e, e); q.close()
+    unit_tests()
+
     # 10b. Varastopaikan nimen korjaus paikkavalitsimesta (17.12.2026)
     def rename_tests():
         q, e = new_page(b); q.set_default_timeout(3000)

@@ -5,7 +5,7 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 
 | Kansio | Sivu | Tarkistuksia | Tehty |
 |--------|------|--------------|-------|
-| `hinnasto/` | `orders/hinnasto.html` — Varasto-osio, alaraja vs saldo, toimittajan nro + EAN, mobiili, tapahtumapäivä, tyhjä hinta (varastotuote 0 €, aktiivinen vaatii hinnan, CSV, virheet suomeksi), varastopaikan nimen korjaus, aakkosjärjestys oletuksena | 102 | 10.12.2026 (Vaihe 27), päivä + hinta 11.12., paikan nimi 17.12., järjestys 23.12. |
+| `hinnasto/` | `orders/hinnasto.html` — Varasto-osio, alaraja vs saldo, toimittajan nro + EAN, mobiili, tapahtumapäivä, tyhjä hinta (varastotuote 0 €, aktiivinen vaatii hinnan, CSV, virheet suomeksi), varastopaikan nimen korjaus, aakkosjärjestys oletuksena, yksikkö säilyy muokattaessa | 112 | 10.12.2026 (Vaihe 27), päivä + hinta 11.12., paikan nimi 17.12., järjestys 23.12., yksikkö 29.12. |
 | `varasto/` | `orders/varasto.html` — kirjausten tapahtumapäivä (kappale-, pituus- ja nipputavara, inventaarion laskentapäivä, historia, virheviestit), linkitetyn nimikkeen nimi lukittu (v6), varastopaikan nimen korjaus, uuden nimikkeen kate-% + myyntihinnan esikatselu | 70 | 11.12.2026, paikan nimi 17.12., kate 23.12. |
 | `kanta/` | Kanta-SQL PGlitellä: `schema_v4.sql` (rakenne 11.12., ei dataa) + `varasto_migraatio_v5.sql` + peruutus — tapahtumapäivä, arvo päivälle, lukitus, avaus, oikeudet | 69 | 11.12.2026 |
 | `kanta/` (v6) | `test_v6.mjs`: rakenne + v5 + `schema_v5_kytkenta.sql` (hinnasto↔varasto-triggerit ja -funktiot oikeasta kannasta 11.12.) + `varasto_migraatio_v6.sql` + peruutus — nimi hinnastosta, tuplanimi koodilla, tuplasuoja, kertakorjaus | 36 | 11.12.2026 |

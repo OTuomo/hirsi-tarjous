@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-28 12:01 — valikko nav.js:stä -->
+<!-- Claude-versio: 2026-12-29 18:20 — yksikkö säilyy tuotetta muokattaessa -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -1438,6 +1438,18 @@ function buildCategorySelect(current) {
   sel.value = cur;
 }
 
+// Yksikkövalikko: tuotteen nykyinen yksikkö ei saa kadota tallennuksessa (korjattu 29.12.2026: varastosta luotu "kpl"
+// ei osunut valikon "Kpl"-arvoon → valikko jäi tyhjäksi ja yksiköksi tallentui null). Muu yksikkö (m, pkt, rll…) lisätään valikkoon.
+function setUnitSelect(current) {
+  const sel = document.getElementById('fUnit');
+  sel.querySelectorAll('option[data-extra]').forEach(o => o.remove());
+  const cur = String(current || '').trim();
+  const opts = [...sel.options];
+  let opt = opts.find(o => o.value === cur) || opts.find(o => o.value.toLowerCase() === cur.toLowerCase());
+  if (!opt) { opt = new Option(cur, cur); opt.dataset.extra = '1'; sel.add(opt); }
+  sel.value = opt.value;
+}
+
 // ── Hinnoittelulogiikka ────────────────────────────────────
 
 function onCategoryChange() {
@@ -1704,6 +1716,7 @@ function openNew() {
   document.getElementById('modalTitle').textContent = 'Uusi tuote';
   clearForm();
   buildCategorySelect('');
+  setUnitSelect('');
   modal.classList.add('open');
 }
 
@@ -1716,7 +1729,7 @@ async function openEdit(id) {
 
   document.getElementById('fCode').value         = p.code        || '';
   document.getElementById('fName').value         = p.name        || '';
-  document.getElementById('fUnit').value         = p.unit        || '';
+  setUnitSelect(p.unit);                          // säilyttää myös valikosta puuttuvan yksikön
   buildCategorySelect(p.category || '');          // lisää myös piilotetun kategorian valikkoon
   document.getElementById('fPricingModel').dataset.userChanged = '1';
   document.getElementById('fVat').value          = p.vat_percent ?? 25.5;
