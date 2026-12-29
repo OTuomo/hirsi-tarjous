@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 20:30 — myymäläostos aukeaa myymälään -->
+<!-- Claude-versio: 2026-12-29 20:35 — myymälälle oma välilehti -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -241,6 +241,11 @@
   .tab-btn:hover { color:var(--text); border-color:var(--accent-dim); }
   .tab-btn.active { color:var(--accent); border-color:var(--accent); background:var(--accent-glow); }
 
+  /* MYYMÄLÄ-VÄLILEHTI: tarjouksen sarakkeet pois, maksutieto tilalle */
+  .table-wrap:not(.shop) .col-shop, .table-wrap.shop .col-offer { display:none; }
+  .badge-paid    { background: rgba(34,197,94,0.15); color: #22c55e; border: 1px solid rgba(34,197,94,0.3); }
+  .badge-invoice { background: #2a1f0a; color: var(--warn); border: 1px solid var(--warn); }
+
   /* MALLIPOHJAT */
   .templates-grid {
     display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr));
@@ -265,7 +270,7 @@
     font-size:12px; font-weight:700; cursor:pointer; letter-spacing:.04em;
   }
   .tpl-card-btn:hover { opacity:.85; }
-  @media (max-width:640px) { .templates-grid { grid-template-columns:1fr; } }
+  @media (max-width:640px) { .templates-grid { grid-template-columns:1fr; } .tab-btn { padding:8px 10px; letter-spacing:0; } }
 
   /* Row accent by status */
   tr.s-draft td:first-child    { border-left-color: var(--border); }
@@ -381,6 +386,7 @@
   <!-- VÄLILEHDET -->
   <div class="tabs">
     <button class="tab-btn active" id="tab-quotes" onclick="switchTab('quotes')">Tarjoukset</button>
+    <button class="tab-btn" id="tab-shop" onclick="switchTab('shop')">Myymälä &nbsp;<span id="cnt-shop" style="opacity:.6;font-size:10px;">—</span></button>
     <button class="tab-btn" id="tab-templates" onclick="switchTab('templates')">Mallipohjat &nbsp;<span id="cnt-template" style="opacity:.6;font-size:10px;">—</span></button>
   </div>
 
@@ -432,7 +438,14 @@
 
   </div><!-- /view-quotes -->
 
-  <!-- Latausvirhe: näkyy molemmilla välilehdillä -->
+  <!-- MYYMÄLÄ-NÄKYMÄ: sama taulukko kuin tarjouksilla, omat sarakkeet (luokka .shop) -->
+  <div id="view-shop" style="display:none;">
+    <div class="filter-bar">
+      <input class="filter-search" id="shopSearch" placeholder="Hae asiakas / kuittinro..." oninput="applyFilters()">
+    </div>
+  </div>
+
+  <!-- Latausvirhe: näkyy kaikilla välilehdillä -->
   <div id="loadError" role="alert" style="display:none;border:1px solid var(--accent);border-radius:6px;padding:12px 14px;margin:0 0 14px;font-size:13px;line-height:1.5;">
     <span id="loadErrorText"></span>
     <button type="button" onclick="loadQuotes()" style="display:block;margin-top:10px;padding:8px 14px;border-radius:4px;border:1px solid var(--accent);background:transparent;color:var(--accent);font:inherit;cursor:pointer;">Yritä uudelleen</button>
@@ -451,19 +464,20 @@
     <table>
       <thead>
         <tr>
-          <th onclick="sortBy('quote_number')" id="th-quote_number">Tarjousnro <span class="sort-arrow" id="sa-quote_number"></span></th>
+          <th onclick="sortBy('quote_number')" id="th-quote_number"><span id="thNroText">Tarjousnro</span> <span class="sort-arrow" id="sa-quote_number"></span></th>
           <th onclick="sortBy('customer')" id="th-customer">Asiakas <span class="sort-arrow" id="sa-customer"></span></th>
           <th onclick="sortBy('created_at')" id="th-created_at">Päivämäärä <span class="sort-arrow" id="sa-created_at"></span></th>
-          <th onclick="sortBy('valid_until')" id="th-valid_until">Voimassa <span class="sort-arrow" id="sa-valid_until"></span></th>
-          <th onclick="sortBy('delivery_type')" id="th-delivery_type">Toimitus <span class="sort-arrow" id="sa-delivery_type"></span></th>
-          <th onclick="sortBy('delivery_week')" id="th-delivery_week">Toimitusviikko <span class="sort-arrow" id="sa-delivery_week"></span></th>
+          <th class="col-offer" onclick="sortBy('valid_until')" id="th-valid_until">Voimassa <span class="sort-arrow" id="sa-valid_until"></span></th>
+          <th class="col-offer" onclick="sortBy('delivery_type')" id="th-delivery_type">Toimitus <span class="sort-arrow" id="sa-delivery_type"></span></th>
+          <th class="col-offer" onclick="sortBy('delivery_week')" id="th-delivery_week">Toimitusviikko <span class="sort-arrow" id="sa-delivery_week"></span></th>
           <th onclick="sortBy('total_gross')" id="th-total_gross" style="text-align:right">Summa € <span class="sort-arrow" id="sa-total_gross"></span></th>
+          <th class="col-shop">Maksu</th>
           <th>Status</th>
           <th></th>
         </tr>
       </thead>
       <tbody id="quotesBody">
-        <tr><td colspan="9" class="empty-state">Ladataan...</td></tr>
+        <tr><td colspan="10" class="empty-state">Ladataan...</td></tr>
       </tbody>
     </table>
     <div class="table-footer">
@@ -495,8 +509,13 @@ const STATUS_CLASS = {
   COMPLETED:   'completed'
 };
 const ACTIVE_STATUSES = ['IN_PROGRESS', 'QUOTED', 'ORDERED'];
+// Myymälä-välilehti (29.12.2026): kaikki valmiit myymäläostokset. Kassaan maksetut eivät näy Valmis-listalla,
+// laskutettavat (requires_invoice) näkyvät molemmissa, koska ne odottavat vielä laskua. Etusivun Valmis-luku käyttää samaa sääntöä.
+const isShop = (q) => !q.is_template && q.sale_type === 'myymala' && q.status === 'COMPLETED';
+const isValmis = (q) => !q.is_template && q.status === 'COMPLETED' && (q.sale_type !== 'myymala' || !!q.requires_invoice);
 
 let allQuotes = [];
+let ladattu = false;   // ennen ensimmäistä onnistunutta latausta lista ei saa väittää, ettei tarjouksia ole
 let currentFilter = 'active';
 let sortField = 'created_at';
 let sortDir = 'desc';
@@ -509,7 +528,7 @@ async function loadQuotes() {
     document.getElementById('loadErrorText').textContent = 'Tarjouksia ei saatu ladattua. ' + virheTeksti(e, 'Lataus', e && e.status);
     box.style.display = '';
     if (!allQuotes.length) {
-      document.getElementById('quotesBody').innerHTML = '<tr><td colspan="9" class="empty-state">—</td></tr>';
+      document.getElementById('quotesBody').innerHTML = '<tr><td colspan="10" class="empty-state">—</td></tr>';
       document.getElementById('templatesGrid').replaceChildren();
     }
   }
@@ -519,7 +538,7 @@ async function fetchQuotes() {
   const { data: { session } } = await window._supabaseClient.auth.getSession();
   const token = session ? session.access_token : SUPABASE_KEY;
   const r = await fetch(
-    `${SUPABASE_URL}/rest/v1/quotes?deleted_at=is.null&select=id,quote_number,created_at,valid_until,status,total_gross,delivery_type,delivery_week,is_template,template_name,sale_type,customers(name)&order=created_at.desc`,
+    `${SUPABASE_URL}/rest/v1/quotes?deleted_at=is.null&select=id,quote_number,created_at,valid_until,status,total_gross,delivery_type,delivery_week,is_template,template_name,sale_type,requires_invoice,customers(name)&order=created_at.desc`,
     { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` }, cache: 'no-store' }
   );
   const data = await r.json().catch(() => null);
@@ -528,6 +547,7 @@ async function fetchQuotes() {
     ...q,
     customer: q.customers?.name || '—'
   }));
+  ladattu = true;
   updateCounts();
   applyFilters();
 }
@@ -538,11 +558,18 @@ let currentTab = 'quotes';
 function switchTab(tab) {
   currentTab = tab;
   document.getElementById('tab-quotes').classList.toggle('active', tab === 'quotes');
+  document.getElementById('tab-shop').classList.toggle('active', tab === 'shop');
   document.getElementById('tab-templates').classList.toggle('active', tab === 'templates');
   document.getElementById('view-quotes').style.display      = tab === 'quotes'    ? '' : 'none';
   document.getElementById('view-templates').style.display   = tab === 'templates' ? '' : 'none';
-  document.getElementById('quotesTableWrap').style.display  = tab === 'quotes'    ? '' : 'none';
+  document.getElementById('view-shop').style.display        = tab === 'shop'      ? '' : 'none';
+  const wrap = document.getElementById('quotesTableWrap');
+  wrap.style.display = tab === 'templates' ? 'none' : '';
+  wrap.classList.toggle('shop', tab === 'shop');
+  document.getElementById('quoteCardList').style.display    = tab === 'templates' ? 'none' : ''; // puhelin: tarjoukset eivät jää mallien alle
+  document.getElementById('thNroText').textContent = tab === 'shop' ? 'Kuittinro' : 'Tarjousnro';
   if (tab === 'templates') renderTemplates();
+  else applyFilters();
 }
 
 const DELIVERY_FI = {
@@ -702,7 +729,8 @@ function updateCounts() {
   document.getElementById('cnt-in_progress').textContent = in_progress;
   document.getElementById('cnt-quoted').textContent      = quoted;
   document.getElementById('cnt-ordered').textContent     = ordered;
-  document.getElementById('cnt-completed').textContent   = allQuotes.filter(q => !q.is_template && q.status === 'COMPLETED').length;
+  document.getElementById('cnt-completed').textContent   = allQuotes.filter(isValmis).length;
+  document.getElementById('cnt-shop').textContent        = allQuotes.filter(isShop).length;
   document.getElementById('cnt-archived').textContent    = archived;
   document.getElementById('cnt-template').textContent    = template;
   document.getElementById('cnt-all').textContent         = allQuotes.filter(q => !q.is_template && ACTIVE_STATUSES.includes(q.status)).length;
@@ -731,15 +759,18 @@ function setStatusBtn(btn, f) {
 }
 
 function applyFilters() {
-  const q = (document.getElementById('searchInput').value || '').toLowerCase();
+  if (!ladattu) return;
+  const shop = currentTab === 'shop';
+  const q = (document.getElementById(shop ? 'shopSearch' : 'searchInput').value || '').toLowerCase();
   let rows = allQuotes.filter(o => {
+    if (shop) return isShop(o);
     if (currentFilter === 'template')    return o.is_template;
     if (currentFilter === 'active')      return !o.is_template && ACTIVE_STATUSES.includes(o.status);
     if (currentFilter === 'draft')       return !o.is_template && o.status === 'DRAFT';
     if (currentFilter === 'in_progress') return !o.is_template && o.status === 'IN_PROGRESS';
     if (currentFilter === 'quoted')      return !o.is_template && o.status === 'QUOTED';
     if (currentFilter === 'ordered')     return !o.is_template && o.status === 'ORDERED';
-    if (currentFilter === 'completed')   return !o.is_template && o.status === 'COMPLETED';
+    if (currentFilter === 'completed')   return isValmis(o);
     if (currentFilter === 'archived')    return !o.is_template && o.status === 'ARCHIVED';
     return true;
   });
@@ -773,13 +804,20 @@ function sortBy(field) {
   applyFilters();
 }
 
+const maksuBadge = (q) => q.requires_invoice ? '<span class="badge badge-invoice">Laskutetaan</span>' : '<span class="badge badge-paid">Maksettu</span>';
+
 function renderTable(rows) {
   const tbody = document.getElementById('quotesBody');
-  document.getElementById('footerCount').textContent =
-    rows.length === 0 ? 'Ei tarjouksia' : `${rows.length} tarjousta`;
+  const shop = currentTab === 'shop';
+  document.getElementById('footerCount').textContent = shop
+    ? (rows.length === 0 ? 'Ei ostoksia' : rows.length === 1 ? '1 ostos' : `${rows.length} ostosta`)
+    : (rows.length === 0 ? 'Ei tarjouksia' : `${rows.length} tarjousta`);
 
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Ei tarjouksia valituilla suodattimilla</td></tr>';
+    const tyhja = !shop ? 'Ei tarjouksia valituilla suodattimilla'
+      : document.getElementById('shopSearch').value ? 'Ei myymäläostoksia tällä haulla' : 'Ei myymäläostoksia vielä';
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-state">' + tyhja + '</td></tr>';
+    document.getElementById('quoteCardList').innerHTML = '<div class="empty-state">' + tyhja + '</div>'; // puhelin: edellisen näkymän kortit pois
     return;
   }
 
@@ -801,10 +839,11 @@ function renderTable(rows) {
       <td class="mono" style="font-size:12px">${nro}</td>
       <td style="font-weight:500">${q.customer}</td>
       <td class="mono dim" style="font-size:12px">${date}</td>
-      <td class="mono${expired?' expired':''}" style="font-size:12px">${isTmpl ? '—' : validStr}</td>
-      <td class="dim" style="font-size:12px">${q.delivery_type || '—'}</td>
-      <td class="mono" style="font-size:12px;color:var(--accent)">${(!isTmpl && q.delivery_week) ? q.delivery_week : '—'}</td>
+      <td class="col-offer mono${expired?' expired':''}" style="font-size:12px">${isTmpl ? '—' : validStr}</td>
+      <td class="col-offer dim" style="font-size:12px">${q.delivery_type || '—'}</td>
+      <td class="col-offer mono" style="font-size:12px;color:var(--accent)">${(!isTmpl && q.delivery_week) ? q.delivery_week : '—'}</td>
       <td class="mono" style="text-align:right">${isTmpl ? '—' : gross}</td>
+      <td class="col-shop">${shop ? maksuBadge(q) : ''}</td>
       <td onclick="event.stopPropagation()">
         <div class="status-wrap">
           <span class="badge badge-${cls}" onclick="toggleMenu('${q.id}',event)">${fi}</span>
@@ -847,7 +886,7 @@ function renderTable(rows) {
       + (nro ? '<span class="quote-card-meta">' + esc(nro) + '</span>' : '')
       + '<span class="quote-card-meta">' + date + '</span>'
       + (week ? '<span class="quote-card-week">vko ' + esc(week) + '</span>' : '')
-      + '<span class="badge badge-' + cls + '" style="font-size:10px;">' + fi + '</span>'
+      + (shop ? maksuBadge(q) : '<span class="badge badge-' + cls + '" style="font-size:10px;">' + fi + '</span>')
       + '</div>'
       + '</div>';
   }).join('');

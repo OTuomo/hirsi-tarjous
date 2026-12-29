@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 20:30 — Supabase-kirjaston versio lukittu -->
+<!-- Claude-versio: 2026-12-29 20:35 — Valmis-luku ilman kassamyyntejä -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -375,8 +375,10 @@ async function load() {
     .catch(e => { document.getElementById('tasksN').textContent = ''; failed('tasks', e); });
 
   // Samat säännöt kuin tarjoukset.html:n laskureissa, jotta luku täsmää listaan, johon se vie.
-  const counts = Promise.all(STATES.map(([s]) => db.from('quotes').select('id', { count: 'exact', head: true })
-    .eq('status', s).not('is_template', 'is', true).is('deleted_at', null).then(must).then(r => { if (r.count == null) throw new Error('count'); return r.count; })))
+  // Valmis: kassaan maksetut myymäläostokset ovat omalla Myymälä-välilehdellään (29.12.2026).
+  const rajaa = (q, s) => s === 'COMPLETED' ? q.or('sale_type.is.null,sale_type.neq.myymala,requires_invoice.eq.true') : q;
+  const counts = Promise.all(STATES.map(([s]) => rajaa(db.from('quotes').select('id', { count: 'exact', head: true })
+    .eq('status', s).not('is_template', 'is', true).is('deleted_at', null), s).then(must).then(r => { if (r.count == null) throw new Error('count'); return r.count; })))
     .then(renderCounts).catch(e => failed('counts', e));
 
   await Promise.all([quotes, todos, counts]);

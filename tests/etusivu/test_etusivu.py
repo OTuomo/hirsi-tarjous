@@ -69,7 +69,9 @@ with sync_playwright() as p:
     check('vain mennyt tehtävä punaisella', len(pg.query_selector_all('#tasks .d.late')) == 1)
     cn = [x.inner_text().replace('\n', ' ') for x in pg.query_selector_all('#counts a')]
     check('luvut tiloittain', cn == ['41 Luonnos', '1 Kesken', '26 Tarjottu', '9 Tilattu', '54 Valmis'], cn)
-    check('ei euroja näkyvissä', '€' not in pg.inner_text('body')); check('summia ei edes haeta', not re.search(r'total|amount|price|invoice', json.dumps(srv.log)), srv.log)
+    check('ei euroja näkyvissä', '€' not in pg.inner_text('body')); check('summia ei edes haeta', not re.search(r'total|amount|price|invoice', json.dumps([x[2].get('select') for x in srv.log]) + ' '.join(x[1] for x in srv.log)), srv.log)
+    hd = {x[2]['status'][0]: x[2].get('or') for x in srv.log if x[0] == 'HEAD'}
+    check('Valmis-luku ilman kassaan maksettuja myymäläostoksia, muut luvut rajaamatta', hd == {'eq.DRAFT': None, 'eq.IN_PROGRESS': None, 'eq.QUOTED': None, 'eq.ORDERED': None, 'eq.COMPLETED': ['(sale_type.is.null,sale_type.neq.myymala,requires_invoice.eq.true)']}, hd)
     check('poistetut ja mallit pois kaikista tarjoushauista', all(x[2].get('deleted_at') == ['is.null'] and x[2].get('is_template') == ['not.is.true'] for x in srv.log if x[1] == 'quotes'))
     td = [x for x in srv.log if x[1] == 'todos'][0][2]; check('tehtävät: avoimet, yhteiset tai omat', td['is_done'] == ['eq.false'] and td['or'] == ['(is_shared.eq.true,user_id.eq.u1)'], td)
     check('asiakkaan nimi ei aja koodia', not pg.evaluate('() => window.__xss') and 'onerror' in pg.inner_text('#orders')); check('ei JS-virheitä', not pg.errs, pg.errs)
