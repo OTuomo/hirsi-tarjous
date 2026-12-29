@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 19:30 — opastus: virheet suomeksi -->
+<!-- Claude-versio: 2026-12-29 20:00 — tallennusvirheet näkyvät -->
 <html lang="fi">
 <head>
   <meta charset="UTF-8">
@@ -538,7 +538,8 @@ async function saveSpot() {
 
   let spotId = editingId;
   if (editingId) {
-    const { error, status } = await sb.from('forest_spots').update(payload).eq('id', editingId);
+    const { data, error, status } = await sb.from('forest_spots').update(payload).eq('id', editingId).select('id');
+    if (!error && !(data && data.length)) { alert('Puukasan tallennus ei onnistunut. Lataa sivu uudelleen.'); return; }
     if (error) { alert(virheTeksti(error, 'Puukasan tallennus', status)); return; }
   } else {
     const { data, error, status } = await sb.from('forest_spots').insert(payload).select().single();
@@ -547,7 +548,9 @@ async function saveSpot() {
   }
 
   // Tallennetaan puulajit: poistetaan vanhat, lisätään uudet
-  await sb.from('forest_spot_items').delete().eq('spot_id', spotId);
+  const PUULAJIVIRHE = 'Puulajien tallennus epäonnistui, mutta itse puukasa tallentui. Lataa sivu uudelleen ja lisää puulajit kasan Muokkaa-napista.';
+  const { error: delErr } = await sb.from('forest_spot_items').delete().eq('spot_id', spotId);
+  if (delErr) { console.error('Puulajien poisto:', delErr); alert(PUULAJIVIRHE); return; } // muuten puulajit tulisivat kahteen kertaan
   const newItems = itemRows.filter(r => r.puulaji).map(r => ({
     spot_id: spotId,
     puulaji: r.puulaji,
@@ -557,7 +560,7 @@ async function saveSpot() {
   if (newItems.length) {
     const { error } = await sb.from('forest_spot_items').insert(newItems);
     // Itse kasa on jo tallessa: ei neuvota tallentamaan uudelleen (uudesta kasasta tulisi kaksi).
-    if (error) { console.error('Puulajien tallennus:', error); alert('Puulajien tallennus epäonnistui, mutta itse puukasa tallentui. Lataa sivu uudelleen ja lisää puulajit kasan Muokkaa-napista.'); return; }
+    if (error) { console.error('Puulajien tallennus:', error); alert(PUULAJIVIRHE); return; }
   }
 
   closeModal();
@@ -566,8 +569,9 @@ async function saveSpot() {
 
 async function deleteSpot() {
   if (!editingId || !confirm('Poistetaanko tämä puukasa?')) return;
-  await sb.from('forest_spot_items').delete().eq('spot_id', editingId);
-  const { error, status } = await sb.from('forest_spots').delete().eq('id', editingId);
+  // Kanta poistaa puulajit kasan mukana (ON DELETE CASCADE), joten ne eivät katoa, jos poisto epäonnistuu
+  const { data, error, status } = await sb.from('forest_spots').delete().eq('id', editingId).select('id');
+  if (!error && !(data && data.length)) { alert('Puukasan poisto ei onnistunut. Lataa sivu uudelleen.'); return; }
   if (error) { alert(virheTeksti(error, 'Puukasan poisto', status)); return; }
   closeModal(); await loadSpots();
 }

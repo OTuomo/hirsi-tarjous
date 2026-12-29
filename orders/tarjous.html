@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-28 12:01 — valikko nav.js:stä -->
+<!-- Claude-versio: 2026-12-29 20:00 — puhelimella voi valita tuotteen hinnastosta -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -260,6 +260,11 @@
     .product-card-list { display: block !important; }
     .summary-table { width: 100%; }
     .action-bar { flex-direction: column; }
+    /* Kentät ja otsikkorivin napit rivittyvät, etteivät ne mene ruudun yli (29.12.2026) */
+    .panel-header { flex-wrap: wrap; row-gap: 8px; }
+    .basics-row2 { flex-wrap: wrap; }
+    .basics-row2 .field { flex: 1 1 100% !important; }
+    .basics-row2 .field-quotenum { margin-left: 0; }
     /* Yläpalkin napit (Sisäinen huomio, Pakkauslista, Tallenna jne.) eivät mahdu kapealle
        ruudulle ja työnsivät ilman tätä koko SIVUN leveämmäksi kuin puhelimen näyttö — minkä
        seurauksena position:fixed-modaalit (esim. viikkokalenteri) asemoituivat sen leveämmän,
@@ -1289,7 +1294,7 @@ document.addEventListener('click', e => {
 window.addEventListener('scroll', () => {
   const openDd = document.querySelector('.nimike-dropdown.open');
   if (!openDd) return;
-  const m = openDd.id.match(/^nimike-dd-(.+)-(\d+)$/);
+  const m = openDd.id.match(/^nimike(?:card)?-dd-(.+)-(\d+)$/);
   if (m) positionNimikeDropdown(m[1], parseInt(m[2]));
 }, { passive: true });
 
@@ -2264,17 +2269,27 @@ function renderCardHTML(secId, row) {
   return `
     <div class="product-card${row.hidden ? ' row-hidden' : ''}">
       <div class="card-row">
-        <label>Nimike</label>
-        <input type="text" value="${esc(row.nimikeTeksti||'')}" style="flex:1;"
-          oninput="onNimikeInput(${secId},${row.id},this.value)" placeholder="Hae...">
+        <label>Kohde</label>
+        <input type="text" value="${esc(row.nimikeTeksti||'')}" style="flex:1;min-width:0;"
+          oninput="onRowInput(${secId},${row.id},'nimikeTeksti',this.value)" placeholder="Kohde / tuotenimi">
         ${row.isAssembly ? '<span class="assembly-tag">⚙</span>' : ''}
         ${row.hidden ? '<span class="row-hidden-tag">piilotettu</span>' : ''}
+      </div>
+      <div class="card-row">
+        <label>Hinnasto</label>
+        <div class="nimike-wrap" style="flex:1;min-width:0;">
+          <input type="text" id="nimikecard-${secId}-${row.id}" value="${esc(row.hinnastoTeksti||'')}" style="width:100%;"
+            oninput="onNimikeInput(${secId},${row.id},this.value)" onfocus="onNimikeFocus(${secId},${row.id})"
+            onblur="setTimeout(()=>{ const d=document.getElementById('nimikecard-dd-${secId}-${row.id}'); if(d) d.classList.remove('open'); },150)"
+            onkeydown="onNimikeKeyDown(event,${secId},${row.id})" autocomplete="off" placeholder="Hae hinnastosta...">
+          <div class="nimike-dropdown" id="nimikecard-dd-${secId}-${row.id}"></div>
+        </div>
       </div>
       <div class="card-row"><label>Kuvaus</label>
         <input type="text" value="${esc(row.desc||'')}" oninput="onRowInput(${secId},${row.id},'desc',this.value)" style="flex:1;"></div>
       <div class="card-row">
         <label>Määrä</label>
-        <input type="number" value="${row.qty||''}" oninput="onRowInput(${secId},${row.id},'qty',this.value)" style="width:80px;">
+        <input type="number" id="qtycard-${secId}-${row.id}" value="${row.qty||''}" oninput="onRowInput(${secId},${row.id},'qty',this.value)" style="width:80px;">
         <label style="margin-left:8px;">Yks</label>
         <input type="text" value="${esc(row.unit||'')}" oninput="onRowInput(${secId},${row.id},'unit',this.value)" style="width:60px;">
       </div>
@@ -2284,7 +2299,7 @@ function renderCardHTML(secId, row) {
           class="${row.priceManual?'price-manual':''}" style="width:100px;">
         <span id="pricebadgecard-${secId}-${row.id}" style="margin-left:4px;">${restoreButtonHTML(secId, row)}</span>
         <span id="pricevatcard-${secId}-${row.id}" style="font-size:10px;color:var(--text-dim);margin-left:4px;">${priceVatCardLineHTML(row)}</span>
-        <label style="margin-left:8px;">= ${fmt(rowSum(row))} €</label>
+        <label id="rowsumcard-${secId}-${row.id}" style="margin-left:8px;">= ${fmt(rowSum(row))} €</label>
         ${row.hidden
           ? `<button class="unhide-btn" onclick="unhideRow(${secId},${row.id})" style="margin-left:auto;" title="Palauta tarjoukselle">↺ Palauta</button><button class="del-btn" onclick="removeRow(${secId},${row.id})" title="Poista rivi pysyvästi">🗑</button>`
           : `<button class="del-btn" onclick="hideRow(${secId},${row.id})" style="margin-left:auto;" title="Piilota tarjoukselta (voidaan palauttaa)">✕</button>`}
@@ -2298,19 +2313,36 @@ function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot
 // =============================================
 // NIMIKEHAKU (teksti)
 // =============================================
+// Hakukenttä on taulukossa (työpöytä) ja kortissa (puhelin) — palauttaa sen, joka on näkyvissä.
+// Korjattu 29.12.2026: puhelimella hakulista aukesi piilotettuun taulukkoon, eikä tuotetta voinut valita.
+function nimikeEls(secId, rowId) {
+  const card = document.getElementById(`nimikecard-${secId}-${rowId}`);
+  const isCard = !!(card && card.offsetParent);
+  const pre = isCard ? 'nimikecard' : 'nimike';
+  return { isCard, input: document.getElementById(`${pre}-${secId}-${rowId}`), dd: document.getElementById(`${pre}-dd-${secId}-${rowId}`) };
+}
+
 function positionNimikeDropdown(secId, rowId) {
-  const input = document.getElementById(`nimike-${secId}-${rowId}`);
-  const dd = document.getElementById(`nimike-dd-${secId}-${rowId}`);
+  const { input, dd, isCard } = nimikeEls(secId, rowId);
   if (!input || !dd) return;
   const rect = input.getBoundingClientRect();
   dd.style.top = (rect.bottom + 2) + 'px';
   dd.style.left = rect.left + 'px';
   dd.style.width = Math.max(rect.width, 320) + 'px';
+  if (isCard) { // lista pysyy ruudulla, myös kun näppäimistö on auki
+    const w = Math.min(Math.max(rect.width, 320), window.innerWidth - 16);
+    const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    dd.style.minWidth = '0';
+    dd.style.width = w + 'px';
+    dd.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - w - 8)) + 'px';
+    dd.style.maxHeight = Math.max(160, Math.min(400, h - rect.bottom - 10)) + 'px';
+  }
 }
 
 function onNimikeFocus(secId, rowId) {
   positionNimikeDropdown(secId, rowId);
-  onNimikeInput(secId, rowId, document.getElementById(`nimike-${secId}-${rowId}`).value);
+  const { input } = nimikeEls(secId, rowId);
+  if (input) onNimikeInput(secId, rowId, input.value);
 }
 
 function onNimikeInput(secId, rowId, val) {
@@ -2318,7 +2350,7 @@ function onNimikeInput(secId, rowId, val) {
   const row = sec && sec.rows.find(r => r.id === rowId);
   if (!row) return;
   row.hinnastoTeksti = val;
-  const dd = document.getElementById(`nimike-dd-${secId}-${rowId}`);
+  const { dd } = nimikeEls(secId, rowId);
   if (!dd) return;
   positionNimikeDropdown(secId, rowId);
   if (!products.length) {
@@ -2414,8 +2446,16 @@ function selectNimike(secId, rowId, productId) {
 
     recalcTotals();
   }
-  const dd = document.getElementById(`nimike-dd-${secId}-${rowId}`);
+  const { dd, isCard } = nimikeEls(secId, rowId);
   if (dd) dd.classList.remove('open');
+
+  if (isCard) { // puhelin: kortti piirretään uudelleen, kohdistin määrään
+    renderSections();
+    const q = document.getElementById(`qtycard-${secId}-${rowId}`);
+    if (q) q.focus();
+    autoSave();
+    return;
+  }
 
   // Siirrä fokus kuvaus-kenttään
   setTimeout(() => {
@@ -2504,7 +2544,7 @@ function onProductSelect(secId, rowId, productId) {
 }
 
 function onNimikeKeyDown(e, secId, rowId) {
-  const dd = document.getElementById(`nimike-dd-${secId}-${rowId}`);
+  const { dd } = nimikeEls(secId, rowId);
   if (!dd || !dd.classList.contains('open')) return;
   const items = dd.querySelectorAll('.nimike-option[data-index]');
   if (!items.length) return;
@@ -2587,6 +2627,8 @@ function updateRowSum(secId, rowId) {
     const net = rowSum(row);
     el.innerHTML = `${fmt(net)} €<br><span style="font-size:10px;color:var(--text-dim);">${fmt(grossPrice(net, row.vatPercent))} €</span>`;
   }
+  const elc = document.getElementById(`rowsumcard-${secId}-${rowId}`);
+  if (elc) elc.textContent = '= ' + fmt(rowSum(row)) + ' €';
   const pv = document.getElementById(`pricevat-${secId}-${rowId}`);
   if (pv) pv.innerHTML = priceVatLineHTML(row);
   const pvc = document.getElementById(`pricevatcard-${secId}-${rowId}`);

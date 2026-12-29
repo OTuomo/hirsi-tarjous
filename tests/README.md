@@ -14,6 +14,7 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 | `hinnasto/` (opastus) | `test_opastus.py`: poisto → piilotus (käytön tarkistus varastosta, kokoonpanoista ja tarjouksista), kate puuttuu -kysymys ja -vihje, toimittajan numero väärässä kentässä, "Kate puuttuu" -välilehti, pysyvät virheilmoitukset suomeksi, käsin annettu hinta ei katoa avattaessa, mobiili | 94 | 29.12.2026 |
 | `varasto/` (opastus) | `test_opastus.py`: nimikkeen poisto + piilotus hinnastosta, "Onko se jokin näistä?" (`similarEntries`), kate puuttuu, määrän yksikkö ja arvo, rullat metreiksi, paikan vahvistus kerran päivässä, "Ei vielä laskettu" -lista, mobiili | 95 | 29.12.2026 |
 | `opastus/` | `test_myymala_hinta.py` 46 (hinta puuttuu haussa, rivillä ja ennen tulostusta), `test_kopiointi.py` 38 (tarjoukset + asiakkaat: kolme nappia, Peruuta ei kopioi), `test_virheet.py` 81 (kalenteri, todo, laskutus, tarjoukset, metsälogit: virheet suomeksi) | 165 | 29.12.2026 |
+| `opastus/` (puhelin, hiljaiset virheet) | `test_puhelin.py` 26 (tarjous + myymala 390 px: tuotteen valinta kortilta, kohde oikeaan kenttään, sivu ei leveämpi kuin ruutu; työpöytä ennallaan), `test_hiljaiset_virheet.py` 37 (todo, laskutus, metsälogit, tarjouslista: epäonnistunut tallennus, poisto tai lataus ei näytä onnistuneelta) | 63 | 29.12.2026 |
 | `navigointi/` | Kelluvat siirtymänapit: tarjous, tarjoukset, hinnasto, myymala, laskutus, varasto (↑↓ kun sivu on ruutua pidempi), kalenteri, todo (vain ↑ vierityksen jälkeen) — piilotus lyhyellä sivulla, vieritys, myöhemmin latautuvat rivit, viimeinen rivi ei jää nappien alle, tuloste. Työpöytä + 390 px mobiili. Yleinen tyhjä mock (`mock-supabase.js`). Negatiivinen kontrolli: `SCROLLNAV_ROOT=<vanha orders-kansio>` | 193 | 12.12.2026 |
 | `tulosteet/` | `test_vertailu.py`: nykyiset tulosteet (tarjous, kuitti, myymälän tilausvahvistus, tarvikelista) vertailussa golden-tiedostoihin — eivät saa muuttua vahingossa (ei `--write-golden` ilman tarkoitusta) | 54 | 17.12.2026 |
 | `tulosteet/` (tilausvahvistus) | `test_tilausvahvistus.py`: `print_quote.html?doc=tilaus` (asiakas + oma kappale), tarjouksen `&sovitut=1`, sovittujen asioiden laatikko, sisäinen huomio ei asiakkaan versioon, loppusummat, myymälä ennallaan, escape, tarvikelistan otsikko, pitkä lista (PDF-sivut, rivit eivät katkea), määrät asiakkaan versiossa ja `qty=0`. Kuvat/PDF `tulosteet/out/` | 123 | 17.12.2026, määrät 18.12. |
@@ -38,6 +39,7 @@ python3 tests/varasto/test_varasto.py
 python3 tests/navigointi/test_scroll_nav.py
 python3 tests/hinnasto/test_opastus.py && python3 tests/varasto/test_opastus.py
 python3 tests/opastus/test_myymala_hinta.py && python3 tests/opastus/test_kopiointi.py && python3 tests/opastus/test_virheet.py
+python3 tests/opastus/test_puhelin.py && python3 tests/opastus/test_hiljaiset_virheet.py
 python3 tests/tulosteet/test_vertailu.py
 python3 tests/tulosteet/test_tilausvahvistus.py
 python3 tests/tulosteet/test_sivunvaihto.py

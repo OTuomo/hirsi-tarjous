@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 19:30 — opastus: virheet suomeksi -->
+<!-- Claude-versio: 2026-12-29 20:00 — poiston ja merkinnän virheet näkyvät -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -328,15 +328,15 @@ function buildList(container, items, today) {
 }
 
 async function toggleDone(id, done) {
-  await scl.from("todos").update({ is_done: done, done_at: done ? new Date().toISOString() : null }).eq("id", id);
+  if (!(await kirjoita(scl.from("todos").update({ is_done: done, done_at: done ? new Date().toISOString() : null }).eq("id", id).select("id"), "Merkinnän tallennus"))) { renderAll(); return; }
   var t = todos.find(function(x) { return x.id === id; });
   if (t) t.is_done = done;
   renderAll();
 }
 
 async function deleteTodo(id) {
-  if (!confirm("Poistetaanko tehtava?")) return;
-  await scl.from("todos").delete().eq("id", id);
+  if (!confirm("Poistetaanko tehtävä?")) return;
+  if (!(await kirjoita(scl.from("todos").delete().eq("id", id).select("id"), "Tehtävän poisto"))) return;
   todos = todos.filter(function(t) { return t.id !== id; });
   renderAll();
   showToast("Poistettu", "success");
@@ -492,7 +492,7 @@ function toggleCL(id) {
   if (b) b.style.display = b.style.display === "none" ? "" : "none";
 }
 async function toggleCI(lid, iid, done) {
-  await scl.from("checklist_items").update({ is_done: done }).eq("id", iid);
+  if (!(await kirjoita(scl.from("checklist_items").update({ is_done: done }).eq("id", iid).select("id"), "Merkinnän tallennus"))) { renderChecklists(); return; }
   var l = checklists.find(function(x) { return x.id === lid; });
   if (l) { var i = l.items.find(function(x) { return x.id === iid; }); if (i) i.done = done; }
   renderChecklists();
@@ -513,14 +513,14 @@ async function addCI(lid) {
   setTimeout(function() { var n = document.getElementById("cli-" + lid); if (n) n.focus(); }, 50);
 }
 async function deleteCI(lid, iid) {
-  await scl.from("checklist_items").delete().eq("id", iid);
+  if (!(await kirjoita(scl.from("checklist_items").delete().eq("id", iid).select("id"), "Kohdan poisto"))) return;
   var l = checklists.find(function(x) { return x.id === lid; });
   if (l) l.items = l.items.filter(function(i) { return i.id !== iid; });
   renderChecklists();
 }
 async function deleteCL(id) {
   if (!confirm("Poistetaanko lista?")) return;
-  await scl.from("checklists").delete().eq("id", id);
+  if (!(await kirjoita(scl.from("checklists").delete().eq("id", id).select("id"), "Listan poisto"))) return;
   checklists = checklists.filter(function(l) { return l.id !== id; });
   renderChecklists();
   showToast("Lista poistettu", "success");
@@ -571,6 +571,14 @@ function virheTeksti(err, mika, status) {
   if (e.code === '42501' || e.code === 'PGRST301' || status === 401 || status === 403 || /\bJWT\b|row-level security|permission denied/i.test(s))
     return 'Ei oikeutta. Kirjaudu ulos ja sisään ja yritä uudelleen.';
   return mika + ' epäonnistui. Yritä uudelleen.';
+}
+// true vain, jos rivi oikeasti muuttui (29.12.2026: ennen näkyi "Poistettu", vaikka poisto epäonnistui)
+async function kirjoita(kysely, mika) {
+  var r;
+  try { r = await kysely; } catch (e) { r = { error: e }; }
+  if (r.error) { showToast(virheTeksti(r.error, mika, r.status), "error"); return false; }
+  if (!r.data || !r.data.length) { showToast(mika + " ei onnistunut. Lataa sivu uudelleen.", "error"); return false; }
+  return true;
 }
 var toastTimer;
 function showToast(msg, type) {

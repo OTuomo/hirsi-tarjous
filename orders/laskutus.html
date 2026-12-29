@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 19:30 — opastus: virheet suomeksi -->
+<!-- Claude-versio: 2026-12-29 20:00 — tallennusvirheet näkyvät -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -663,7 +663,7 @@ async function saveSent() {
   dueDate.setDate(dueDate.getDate() + paymentDays);
   const dueDateStr = dueDate.toISOString().slice(0, 10);
 
-  const { error, status } = await db.from('invoice_items')
+  const { data, error, status } = await db.from('invoice_items')
     .update({
       status:       'lahetetty',
       sent_date:    date || null,
@@ -671,21 +671,27 @@ async function saveSent() {
       payment_days: paymentDays,
       notes:        notes || null
     })
-    .eq('id', activeSentItemId);
+    .eq('id', activeSentItemId).select('id');
 
+  if (!error && !(data && data.length)) { showToast(EI_MUUTTUNUT, 'error'); return; }
   if (error) { showToast(virheTeksti(error, 'Lähetetyksi merkitseminen', status), 'error'); return; }
 
   // Luo muistutus todo eräpäiväksi
-  await createReminder(activeSentItemId, dueDateStr);
+  const reminderOk = await createReminder(activeSentItemId, dueDateStr);
 
   updateLocalItem(activeSentItemId, {
     status: 'lahetetty', sent_date: date, due_date: dueDateStr, payment_days: paymentDays, notes
   });
   closeSentModal();
-  showToast('Merkitty lähetetyksi!', 'success');
+  if (reminderOk) showToast('Merkitty lähetetyksi!', 'success');
+  else showToast(EI_MUISTUTUSTA, 'error');
   refreshModal();
 }
 
+// 29.12.2026: kanta voi jättää muutoksen tekemättä ilman virhettä (tyhjä vastaus) → sanotaan se
+const EI_MUUTTUNUT = 'Muutosta ei tallennettu. Lataa sivu uudelleen ja yritä uudelleen.';
+const EI_MUISTUTUSTA = 'Merkitty lähetetyksi, mutta eräpäivän muistutusta ei saatu tehtyä. Lisää se itse muistilistalle.';
+// Palauttaa false vain, jos muistutuksen tallennus epäonnistui
 async function createReminder(itemId, dueDateStr) {
   for (const qid of Object.keys(invoiceItems)) {
     const item = invoiceItems[qid]?.find(i => i.id === itemId);
@@ -693,7 +699,7 @@ async function createReminder(itemId, dueDateStr) {
       const project = projects.find(p => p.id === qid);
       if (!project) break;
       const dueDate = new Date(dueDateStr);
-      await db.from('todos').insert([{
+      const { data, error } = await db.from('todos').insert([{
         title:     'Lasku erääntyi — ' + (project.customers?.name || project.quote_number),
         notes:     item.name + ' · ' + formatEur(item.amount || 0),
         due_date:  dueDateStr,
@@ -702,10 +708,12 @@ async function createReminder(itemId, dueDateStr) {
         is_done:   false,
         priority:  'high',
         user_id:   (await db.auth.getUser()).data?.user?.id
-      }]);
+      }]).select('id');
+      if (error || !(data && data.length)) { console.error('Muistutus:', error); return false; }
       break;
     }
   }
+  return true;
 }
 
 function openPaidModal(itemId, e) {
@@ -725,10 +733,11 @@ document.getElementById('paidModal').addEventListener('click', e => {
 async function savePaid() {
   if (!activePaidItemId) return;
   const date = document.getElementById('paidDate').value;
-  const { error, status } = await db.from('invoice_items')
+  const { data, error, status } = await db.from('invoice_items')
     .update({ status: 'maksettu', paid_date: date || null })
-    .eq('id', activePaidItemId);
+    .eq('id', activePaidItemId).select('id');
 
+  if (!error && !(data && data.length)) { showToast(EI_MUUTTUNUT, 'error'); return; }
   if (error) { showToast(virheTeksti(error, 'Maksetuksi merkitseminen', status), 'error'); return; }
   updateLocalItem(activePaidItemId, { status: 'maksettu', paid_date: date });
   closePaidModal();
@@ -739,9 +748,10 @@ async function savePaid() {
 async function resetStatus(itemId, e) {
   if (e) e.stopPropagation();
   if (!confirm('Palautetaanko odottaa-tilaan?')) return;
-  const { error, status } = await db.from('invoice_items')
+  const { data, error, status } = await db.from('invoice_items')
     .update({ status: 'odottaa', sent_date: null, paid_date: null, notes: null })
-    .eq('id', itemId);
+    .eq('id', itemId).select('id');
+  if (!error && !(data && data.length)) { showToast(EI_MUUTTUNUT, 'error'); return; }
   if (error) { showToast(virheTeksti(error, 'Tilan palautus', status), 'error'); return; }
   updateLocalItem(itemId, { status: 'odottaa', sent_date: null, paid_date: null, notes: null });
   refreshModal();
@@ -764,14 +774,18 @@ async function markAllSent() {
   const dueDate = new Date(today);
   dueDate.setDate(dueDate.getDate() + paymentDays);
   const dueDateStr = dueDate.toISOString().slice(0, 10);
+  let remindersOk = true;
   for (const item of items) {
     const patch = { status: 'lahetetty', sent_date: today, due_date: dueDateStr, payment_days: paymentDays };
-    const { error, status } = await db.from('invoice_items').update(patch).eq('id', item.id);
-    if (error) { showToast(virheTeksti(error, 'Lähetetyksi merkitseminen', status), 'error'); return; }
-    await createReminder(item.id, dueDateStr);
+    const { data, error, status } = await db.from('invoice_items').update(patch).eq('id', item.id).select('id');
+    if (error || !(data && data.length)) { // aiemmat erät ehtivät jo muuttua → näytetään ne
+      showToast(error ? virheTeksti(error, 'Lähetetyksi merkitseminen', status) : EI_MUUTTUNUT, 'error'); refreshModal(); return;
+    }
+    if (!(await createReminder(item.id, dueDateStr))) remindersOk = false;
     updateLocalItem(item.id, patch);
   }
-  showToast('Koko lasku merkitty lähetetyksi!', 'success');
+  if (remindersOk) showToast('Koko lasku merkitty lähetetyksi!', 'success');
+  else showToast(EI_MUISTUTUSTA, 'error');
   refreshModal();
 }
 
