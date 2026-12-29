@@ -10,7 +10,10 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 | `kanta/` | Kanta-SQL PGlitellä: `schema_v4.sql` (rakenne 11.12., ei dataa) + `varasto_migraatio_v5.sql` + peruutus — tapahtumapäivä, arvo päivälle, lukitus, avaus, oikeudet | 69 | 11.12.2026 |
 | `kanta/` (v6) | `test_v6.mjs`: rakenne + v5 + `schema_v5_kytkenta.sql` (hinnasto↔varasto-triggerit ja -funktiot oikeasta kannasta 11.12.) + `varasto_migraatio_v6.sql` + peruutus — nimi hinnastosta, tuplanimi koodilla, tuplasuoja, kertakorjaus | 36 | 11.12.2026 |
 | `kanta/` (v7) | `test_v7.mjs`: `varasto_migraatio_v7.sql` + peruutus — `stock_create_item(p_kate_percent)`: kate ja myyntihinta hinnastoon, vanha kutsu ennallaan, nippu, virheelliset arvot, oikeudet | 21 | 23.12.2026 |
-| `varastoarvo/` | `orders/print_varastoarvo.html` — arvo päivälle, lukitus, uudelleenlukitus, avaus, lukittu raportti, CSV + Excel (openpyxl), virheet, mobiili. Kiinteä data `value_lines_fixture.json` tuotetaan kanta-SQL:stä (`node test_v5.mjs --write-fixture`) | 68 | 11.12.2026 |
+| `varastoarvo/` | `orders/print_varastoarvo.html` — arvo päivälle, lukitus, uudelleenlukitus, avaus, lukittu raportti, CSV + Excel (openpyxl), virheet, mobiili, tarkistuslista ennen lukitusta. Kiinteä data `value_lines_fixture.json` tuotetaan kanta-SQL:stä (`node test_v5.mjs --write-fixture`) | 84 | 11.12.2026, tarkistuslista 29.12. |
+| `hinnasto/` (opastus) | `test_opastus.py`: poisto → piilotus (käytön tarkistus varastosta, kokoonpanoista ja tarjouksista), kate puuttuu -kysymys ja -vihje, toimittajan numero väärässä kentässä, "Kate puuttuu" -välilehti, pysyvät virheilmoitukset suomeksi, käsin annettu hinta ei katoa avattaessa, mobiili | 94 | 29.12.2026 |
+| `varasto/` (opastus) | `test_opastus.py`: nimikkeen poisto + piilotus hinnastosta, "Onko se jokin näistä?" (`similarEntries`), kate puuttuu, määrän yksikkö ja arvo, rullat metreiksi, paikan vahvistus kerran päivässä, "Ei vielä laskettu" -lista, mobiili | 95 | 29.12.2026 |
+| `opastus/` | `test_myymala_hinta.py` 46 (hinta puuttuu haussa, rivillä ja ennen tulostusta), `test_kopiointi.py` 38 (tarjoukset + asiakkaat: kolme nappia, Peruuta ei kopioi), `test_virheet.py` 81 (kalenteri, todo, laskutus, tarjoukset, metsälogit: virheet suomeksi) | 165 | 29.12.2026 |
 | `navigointi/` | Kelluvat siirtymänapit: tarjous, tarjoukset, hinnasto, myymala, laskutus, varasto (↑↓ kun sivu on ruutua pidempi), kalenteri, todo (vain ↑ vierityksen jälkeen) — piilotus lyhyellä sivulla, vieritys, myöhemmin latautuvat rivit, viimeinen rivi ei jää nappien alle, tuloste. Työpöytä + 390 px mobiili. Yleinen tyhjä mock (`mock-supabase.js`). Negatiivinen kontrolli: `SCROLLNAV_ROOT=<vanha orders-kansio>` | 193 | 12.12.2026 |
 | `tulosteet/` | `test_vertailu.py`: nykyiset tulosteet (tarjous, kuitti, myymälän tilausvahvistus, tarvikelista) vertailussa golden-tiedostoihin — eivät saa muuttua vahingossa (ei `--write-golden` ilman tarkoitusta) | 54 | 17.12.2026 |
 | `tulosteet/` (tilausvahvistus) | `test_tilausvahvistus.py`: `print_quote.html?doc=tilaus` (asiakas + oma kappale), tarjouksen `&sovitut=1`, sovittujen asioiden laatikko, sisäinen huomio ei asiakkaan versioon, loppusummat, myymälä ennallaan, escape, tarvikelistan otsikko, pitkä lista (PDF-sivut, rivit eivät katkea), määrät asiakkaan versiossa ja `qty=0`. Kuvat/PDF `tulosteet/out/` | 123 | 17.12.2026, määrät 18.12. |
@@ -33,6 +36,8 @@ pip install openpyxl                         # varastoarvo-testin Excel-tarkistu
 python3 tests/varastoarvo/test_varastoarvo.py
 python3 tests/varasto/test_varasto.py
 python3 tests/navigointi/test_scroll_nav.py
+python3 tests/hinnasto/test_opastus.py && python3 tests/varasto/test_opastus.py
+python3 tests/opastus/test_myymala_hinta.py && python3 tests/opastus/test_kopiointi.py && python3 tests/opastus/test_virheet.py
 python3 tests/tulosteet/test_vertailu.py
 python3 tests/tulosteet/test_tilausvahvistus.py
 python3 tests/tulosteet/test_sivunvaihto.py

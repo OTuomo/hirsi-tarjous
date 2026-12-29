@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-26 12:45 — logo omasta kansiosta (siirto Cloudflareen) -->
+<!-- Claude-versio: 2026-12-29 19:30 — opastus: tarkistuslista lukitusikkunaan -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -113,6 +113,11 @@
   .modal-box button.primary { background: #d97706; border-color: #d97706; color: #fff; }
   .modal-box button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; }
   .modal-box button:disabled { opacity: .5; cursor: not-allowed; }
+  .modal-box .checks { border: 1px solid #ddd; border-radius: 4px; padding: 8px 10px; margin: 10px 0; overflow-wrap: anywhere; }
+  .modal-box .checks h3 { font-size: 14px; margin-bottom: 4px; }
+  .modal-box .checks .chk { padding: 4px 0 4px 1.5em; text-indent: -1.5em; line-height: 1.4; }
+  .modal-box .checks .chk.warn { padding: 8px 10px; text-indent: 0; margin: 6px 0; }
+  .modal-box .checks .ex { display: block; font-size: 12.5px; text-indent: 0; }
   @media screen and (max-width: 720px) {
     body { padding: 8px 6px 10px; }
     .toolbar { position: static; justify-content: flex-start; margin-bottom: 8px; }
@@ -419,6 +424,39 @@ function openModal(html) { const m = document.getElementById('modal'); document.
 function closeModal() { document.getElementById('modal').style.display = 'none'; document.getElementById('modalBox').innerHTML = ''; }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
+// ── Tarkistuslista ennen lukitusta (29.12.2026): neuvoo, ei estä lukitusta ──
+const examples = (list) => list.length ? `<span class="ex">${list.slice(0, 5).map((x) => esc(x)).join('<br>')}${list.length > 5 ? `<br>ja ${fi(list.length - 5, 0)} muuta` : ''}</span>` : '';
+const chkOk = (html) => `<div class="chk ok">✓ ${html}</div>`;
+const chkWarn = (html) => `<div class="chk warn">⚠ ${html}</div>`;
+async function lockChecks(box) {
+  const out = [];
+  let failed = false;
+  if (R.missing.length) out.push(chkWarn(`<b>Hinta puuttuu ${R.missing.length} nimikkeeltä.</b> Ne jäävät lukitukseen ilman arvoa. Täydennä hinnat ensin, jos mahdollista (lista raportin lopussa).${examples(R.missing.map((r) => (r.code ? r.code + ' ' : '') + r.name))}`));
+  else out.push(chkOk('Kaikilla nimikkeillä on ostohinta.'));
+  const get = async (...args) => { try { const r = await fetchAll(...args); if (r.error) throw r.error; return r.data; } catch (e) { console.error('tarkistus', args[0], e); failed = true; return null; } };
+  const [its, bals, prods, lots] = await Promise.all([
+    get('stock_items', 'id,name,kind,product_id,active', (q) => q.order('name').order('id')),
+    get('stock_balances', 'item_id', (q) => q.order('item_id')),
+    get('products', 'id,code,status', (q) => q.order('id')),
+    get('stock_lots', 'id', (q) => q.is('deleted_at', null).order('id'))
+  ]);
+  if (its && bals && prods) { // sama ehto kuin varaston "Ei vielä laskettu", ilman selaimen piilotuksia
+    const has = new Set(bals.map((b) => b.item_id)), prod = new Map(prods.map((p) => [p.id, p]));
+    const un = its.filter((i) => i.active && (i.kind === 'piece' || i.kind === 'length_piece') && !has.has(i.id) && (prod.get(i.product_id) || {}).status !== 'hidden');
+    out.push(un.length ? chkWarn(`<b>Määrä kirjaamatta ${un.length}.</b> Nämä puuttuvat arvosta. Laske ne Varasto → Inventaario.${examples(un.map((i) => { const c = (prod.get(i.product_id) || {}).code; return (c ? c + ' ' : '') + i.name; }))}`) : chkOk('Kaikkien nimikkeiden määrä on kirjattu.'));
+  }
+  if (its && lots) {
+    if (!lots.length && its.some((i) => i.active && i.kind === 'lot_length')) out.push(chkWarn('<b>Yhtään nippua ei ole kirjattu.</b> Puutavara puuttuu arvosta.'));
+    else out.push(chkOk(lots.length === 1 ? '1 nippu kirjattu.' : `${fi(lots.length, 0)} nippua kirjattu.`));
+  }
+  const small = R.rows.filter((r) => r.value > 0 && r.value < 5 && r.qty >= 5);
+  out.push(small.length ? chkWarn(`<b>Epäilyttävän pieni arvo ${small.length}.</b>${examples(small.map((r) => `Tarkista yksikkö: ${r.code ? r.code + ' ' : ''}${r.name}, ${fAmount(r).replace(/,0+(?= )/, '')} = ${eur(r.value)}`))}`) : chkOk('Ei epäilyttävän pieniä arvoja.'));
+  const top = R.rows.filter((r) => r.value > 0).sort((a, b) => b.value - a.value).slice(0, 5);
+  if (top.length) out.push(`<div class="chk info" style="text-indent:0;padding-left:0"><b>Suurimmat rivit</b>${examples(top.map((r) => r.name + ' ' + eur(r.value)))}</div>`);
+  if (failed) out.push(chkWarn('<b>Tarkistusta ei voitu tehdä kokonaan.</b> Lukitus toimii silti; tarkista tarvittaessa varaston puolelta.'));
+  box.innerHTML = '<h3>Tarkista ennen lukitusta</h3>' + out.join('');
+}
+
 function openLockDialog() {
   const missing = R.missing.length;
   const existing = LOCKS.find((l) => l.lock_date === R.day && l.status === 'voimassa');
@@ -426,7 +464,7 @@ function openLockDialog() {
     <p>Varaston arvo päivän ${esc(fDay(R.day))} lopussa:</p>
     <p class="big">${eur(R.total)}</p>
     <p>${fi(R.rows.length, 0)} nimikettä${missing ? `, joista ${missing} ilman hintaa` : ''}.</p>
-    ${missing ? `<div class="warn"><b>Hinta puuttuu ${missing} nimikkeeltä.</b> Ne jäävät lukitukseen ilman arvoa. Täydennä hinnat ensin, jos mahdollista (lista raportin lopussa).</div>` : ''}
+    <div id="lockChecks" class="checks"><h3>Tarkista ennen lukitusta</h3><div>Tarkistetaan…</div></div>
     ${R.isToday ? '<div class="warn"><b>Lukitset tämän päivän.</b> Tälle päivälle ei voi lukituksen jälkeen kirjata mitään (myynnit, saapumiset, laskennat), ennen kuin lukitus avataan. Yleensä päivä lukitaan vasta seuraavana päivänä.</div>' : ''}
     ${existing ? '<div class="warn">Tälle päivälle on jo lukitus. Uusi lukitus korvaa sen; vanha jää näkyviin merkinnällä "korvattu".</div>' : ''}
     <p>Lukituksen jälkeen kirjauksia päivälle ${esc(fDay(R.day))} tai sitä aiemmille päiville ei voi tehdä, ellei lukitusta avata. Määrät, hinnat ja arvo tallentuvat pysyvästi.</p>
@@ -436,6 +474,9 @@ function openLockDialog() {
     <div id="lockErr" class="err" style="display:none" role="alert"></div>
     <div class="acts"><button type="button" id="lockCancel">Peruuta</button><button type="button" class="primary" id="lockGo" disabled>🔒 Lukitse</button></div>`);
   const ok = document.getElementById('lockOk'), go = document.getElementById('lockGo');
+  const box = document.getElementById('lockChecks');
+  lockChecks(box).catch((e) => { console.error(e); box.textContent = 'Tarkistusta ei voitu tehdä kokonaan'; });
+  document.getElementById('lockCancel').focus();
   ok.addEventListener('change', () => { go.disabled = !ok.checked; });
   document.getElementById('lockCancel').addEventListener('click', closeModal);
   let busy = false;

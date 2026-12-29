@@ -33,6 +33,8 @@
       { id: 'bbbbbbbb-0000-4000-8000-0000000000ff', product_id: null, name: '100x200', kind: 'lot_length', unit: 'kpl', active: true }
     ],
     stock_locations: [{ id: L1, name: 'Hylly 1', active: true }, { id: L2, name: 'Hylly 10', active: true }, { id: L3, name: 'Vanha halli', active: false }],
+    product_components: [],
+    quotes: [], // tuotteen käyttötarkistus (sections_json ilike)
     stock_movements: [
       { id: uuid(), item_id: I.rulla, location_id: L1, length_mm: null, qty: 12, reason: 'korjaus' },
       { id: uuid(), item_id: I.rulla, location_id: null, length_mm: null, qty: 3, reason: 'korjaus' },
@@ -67,6 +69,9 @@
     window.__LOG.push({ table: st.table, op: st.op, payload: JSON.parse(JSON.stringify(st.payload || null)) });
     if (window.__FAIL[st.table]) return err('42P01', 'relation does not exist');
     if (window.__FAILERR && window.__FAILERR[st.table]) return { data: null, error: window.__FAILERR[st.table] };
+    // vain tietty toiminto: 'products:delete'; { empty: true } = hiljainen RLS (ei virhettä, ei rivejä)
+    const fo = window.__FAILERR && window.__FAILERR[st.table + ':' + st.op];
+    if (fo) return fo.empty ? { data: [], error: null } : { data: null, error: fo };
     // products.price on kannassa NOT NULL (oletus 0): puuttuva avain → 0, eksplisiittinen null → virhe
     if (st.table === 'products' && (st.op === 'insert' || st.op === 'update')) {
       for (const r of (st.op === 'insert' ? st.payload : [st.payload])) {
@@ -74,9 +79,10 @@
         if (st.op === 'insert' && !('price' in r)) r.price = 0;
       }
     }
-    if (st.table === 'stock_product_balances') return { data: viewBalances(), error: null };
+    if (st.table === 'stock_product_balances') return { data: viewBalances().filter(r => st.filters.every(f => f(r))), error: null };
     const T = DB[st.table]; if (!T) return err('42P01', 'no table ' + st.table);
     const match = r => st.filters.every(f => f(r));
+    if (st.op === 'select' && st.head) return { data: null, count: T.filter(match).length, error: null };
     if (st.op === 'select') { const d = T.filter(match).map(r => Object.assign({}, r)); return { data: st.single ? d[0] : d, error: null }; }
     if (st.op === 'insert') {
       const rows = st.payload.map(r => Object.assign({ id: uuid() }, r));
@@ -95,12 +101,18 @@
       if (st.table === 'stock_locations' && st.payload.name && T.some(x => !rows.includes(x) && x.name.toLowerCase() === st.payload.name.toLowerCase())) return err('23505', 'duplicate key value violates unique constraint "stock_locations_name_uq"');
       rows.forEach(r => Object.assign(r, st.payload)); return { data: st.sel ? rows.map(r => Object.assign({}, r)) : null, error: null };
     }
-    if (st.op === 'delete') { const keep = T.filter(r => !match(r)); T.length = 0; T.push(...keep); return { data: null, error: null }; }
+    if (st.op === 'delete') {
+      const gone = T.filter(match), keep = T.filter(r => !match(r));
+      // kannan viiteavain: varastonimikkeellistä tuotetta ei voi poistaa
+      if (st.table === 'products' && gone.some(p => DB.stock_items.some(i => i.product_id === p.id))) return err('23503', 'update or delete on table "products" violates foreign key constraint "stock_items_product_id_fkey" on table "stock_items"');
+      T.length = 0; T.push(...keep); return { data: st.sel ? gone : null, error: null };
+    }
   }
   function from(table) {
     const st = { table, op: 'select', filters: [], payload: null, single: false, sel: false };
     const b = {
-      select() { if (st.op !== 'select') st.sel = true; return b; }, order() { return b; }, limit() { return b; }, range() { return b; },
+      select(c, o) { if (st.op !== 'select') st.sel = true; else if (o && o.head) st.head = true; return b; },
+      ilike(c, v) { const q = v.replace(/%/g, '').toLowerCase(); st.filters.push(r => String(r[c] ?? '').toLowerCase().includes(q)); return b; }, order() { return b; }, limit() { return b; }, range() { return b; },
       not(c) { st.filters.push(r => r[c] !== null && r[c] !== undefined); return b; },
       eq(c, v) { st.filters.push(r => r[c] === v); return b; }, single() { st.single = true; return b; },
       insert(rows) { st.op = 'insert'; st.payload = Array.isArray(rows) ? rows : [rows]; return b; },

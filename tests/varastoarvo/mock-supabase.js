@@ -12,9 +12,12 @@
       { name: 'Hirret', sort_order: 10 }, { name: 'Höylätty', sort_order: 30 }, { name: 'Pienrauta', sort_order: 40 },
       { name: 'Tarvikkeet', sort_order: 50 }, { name: 'Kattotarvikkeet', sort_order: 70 }
     ],
+    // tarkistuslista (29.12.2026): testit antavat rivit window.__TABLES:ssa
+    stock_items: [], stock_balances: [], products: [], stock_lots: [],
     stock_inventory_locks: (window.__LOCKS || []).map((x) => Object.assign({}, x)),
     stock_inventory_lock_lines: (window.__LOCK_LINES || []).map((x) => Object.assign({}, x))
   };
+  Object.assign(DB, window.__TABLES || {});
   // Tila säilyy sivulatausten yli (lukitus → siirrytään ?lukitus=… -osoitteeseen)
   try { const saved = JSON.parse(sessionStorage.getItem('__mockdb') || 'null'); if (saved) { DB.stock_inventory_locks = saved.locks; DB.stock_inventory_lock_lines = saved.lines; } } catch (e) { /* ei tallennusta */ }
   const persist = () => { try { sessionStorage.setItem('__mockdb', JSON.stringify({ locks: DB.stock_inventory_locks, lines: DB.stock_inventory_lock_lines })); } catch (e) { /* ei tallennusta */ } };
@@ -28,7 +31,7 @@
     if (st.op !== 'select') return err('42501', 'permission denied for table ' + st.table);
     if (window.__FAIL[st.table]) return err('42P01', 'relation does not exist');
     const T = DB[st.table]; if (!T) return err('42P01', 'no table ' + st.table);
-    let d = T.filter((r) => st.eqs.every(([c, v]) => r[c] === v)).map((r) => Object.assign({}, r));
+    let d = T.filter((r) => st.eqs.every(([c, v]) => (r[c] === undefined ? null : r[c]) === v)).map((r) => Object.assign({}, r));
     if (st.table === 'stock_inventory_locks') d.sort((a, b) => (b.lock_date + b.created_at).localeCompare(a.lock_date + a.created_at));
     if (st.table === 'stock_inventory_lock_lines') d.sort((a, b) => a.line_no - b.line_no);
     if (st.limit) d = d.slice(0, st.limit);
@@ -39,6 +42,7 @@
     const b = {
       select() { return b; }, order() { return b; }, range() { return b; }, limit(n) { st.limit = n; return b; },
       eq(c, v) { st.eqs.push([c, v]); return b; },
+      is(c, v) { st.eqs.push([c, v]); return b; },
       insert() { st.op = 'insert'; return b; }, update() { st.op = 'update'; return b; }, delete() { st.op = 'delete'; return b; },
       then(res, rej) { return new Promise((r) => setTimeout(r, 5)).then(() => exec(st)).then(res, rej); }
     };

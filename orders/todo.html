@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-28 12:01 — valikko nav.js:stä -->
+<!-- Claude-versio: 2026-12-29 19:30 — opastus: virheet suomeksi -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -248,7 +248,7 @@ async function init() {
 
 async function loadTodos() {
   var r = await scl.from("todos").select("*").order("is_done").order("created_at");
-  if (r.error) { showToast("Virhe: " + r.error.message, "error"); return; }
+  if (r.error) { showToast(virheTeksti(r.error, "Tehtävien lataus", r.status), "error"); return; }
   todos = r.data || [];
 }
 
@@ -378,7 +378,7 @@ async function saveTodo() {
   };
   if (currentEditId) {
     var r = await scl.from("todos").update(payload).eq("id", currentEditId).select();
-    if (r.error) { showToast("Virhe: " + r.error.message, "error"); return; }
+    if (r.error) { showToast(virheTeksti(r.error, "Tehtävän tallennus", r.status), "error"); return; }
     var idx = todos.findIndex(function(t) { return t.id === currentEditId; });
     if (idx !== -1) todos[idx] = Object.assign(todos[idx], r.data[0]);
     showToast("Tallennettu!", "success");
@@ -386,7 +386,7 @@ async function saveTodo() {
     payload.user_id = currentUserId;
     payload.is_done = false;
     var r = await scl.from("todos").insert([payload]).select();
-    if (r.error) { showToast("Virhe: " + r.error.message, "error"); return; }
+    if (r.error) { showToast(virheTeksti(r.error, "Tehtävän lisäys", r.status), "error"); return; }
     todos.unshift(r.data[0]);
     showToast("Lisatty!", "success");
   }
@@ -398,7 +398,7 @@ async function loadChecklists() {
   var r = await scl.from("checklists")
     .select("*, checklist_items(*)")
     .order("created_at");
-  if (r.error) { showToast("Virhe listojen latauksessa", "error"); return; }
+  if (r.error) { showToast(virheTeksti(r.error, "Listojen lataus", r.status), "error"); return; }
   checklists = (r.data || []).map(function(l) {
     return {
       id: l.id,
@@ -507,7 +507,7 @@ async function addCI(lid) {
   var r = await scl.from("checklist_items").insert([{
     checklist_id: lid, text: text, is_done: false, sort_order: order
   }]).select();
-  if (r.error) { showToast("Virhe: " + r.error.message, "error"); return; }
+  if (r.error) { showToast(virheTeksti(r.error, "Kohdan lisäys", r.status), "error"); return; }
   l.items.push({ id: r.data[0].id, text: text, done: false });
   renderChecklists();
   setTimeout(function() { var n = document.getElementById("cli-" + lid); if (n) n.focus(); }, 50);
@@ -545,7 +545,7 @@ async function saveNewList() {
   var r = await scl.from("checklists").insert([{
     name: name, is_shared: newListShared, user_id: currentUserId
   }]).select();
-  if (r.error) { showToast("Virhe: " + r.error.message, "error"); return; }
+  if (r.error) { showToast(virheTeksti(r.error, "Listan luonti", r.status), "error"); return; }
   checklists.push({ id: r.data[0].id, name: name, is_shared: newListShared, user_id: currentUserId, items: [] });
   renderChecklists(); closeListModal();
   showToast("Lista luotu!", "success");
@@ -561,6 +561,16 @@ function getWeekKey(date) {
 }
 function esc(s) {
   return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+// Virheet suomeksi (29.12.2026): tekninen virhe konsoliin, käyttäjälle selkokielinen ohje. mika = "Tallennus", "Poisto"…
+function virheTeksti(err, mika, status) {
+  console.error(mika + ':', err);
+  const e = err || {}, s = [e.code, e.message, e.details].join(' ');
+  if (navigator.onLine === false || /failed to fetch|networkerror|network request failed|load failed|fetch failed/i.test(s))
+    return 'Verkkoyhteys ei toimi. Tarkista yhteys ja yritä uudelleen.';
+  if (e.code === '42501' || e.code === 'PGRST301' || status === 401 || status === 403 || /\bJWT\b|row-level security|permission denied/i.test(s))
+    return 'Ei oikeutta. Kirjaudu ulos ja sisään ja yritä uudelleen.';
+  return mika + ' epäonnistui. Yritä uudelleen.';
 }
 var toastTimer;
 function showToast(msg, type) {

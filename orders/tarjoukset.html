@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-28 12:01 — valikko nav.js:stä, ?tila= avaa rajatun listan -->
+<!-- Claude-versio: 2026-12-29 19:30 — opastus: kopiointikysymyksessä kolme nappia, virheet suomeksi -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -74,6 +74,19 @@
     white-space: nowrap;
   }
   .btn:hover { background: var(--accent-dim); }
+
+  /* Hintavalintamodaali (29.12.2026) */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 1200; align-items: center; justify-content: center; }
+  .modal-overlay.open { display: flex; }
+  .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 24px; width: 460px; max-width: 96vw; max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  .modal h2 { font-size: 15px; font-weight: 600; color: var(--accent); font-family: 'IBM Plex Mono', monospace; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+  .modal .btn { line-height: 1.4; }
+  .modal .btn-primary { background: var(--accent); color: #fff; }
+  .modal .btn-primary:hover { background: var(--accent-dim); }
+  .modal .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text-dim); }
+  .modal .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .modal .btn-sm { padding: 5px 10px; font-size: 11px; }
 
   /* PAGE */
   .page { padding: 20px 24px; max-width: 1400px; }
@@ -537,6 +550,43 @@ function renderTemplates() {
   }).join('');
 }
 
+// Virheet suomeksi (29.12.2026): tekninen virhe konsoliin, käyttäjälle selkokielinen ohje. mika = "Tallennus", "Poisto"…
+function virheTeksti(err, mika, status) {
+  console.error(mika + ':', err);
+  const e = err || {}, s = [e.code, e.message, e.details].join(' ');
+  if (navigator.onLine === false || /failed to fetch|networkerror|network request failed|load failed|fetch failed/i.test(s))
+    return 'Verkkoyhteys ei toimi. Tarkista yhteys ja yritä uudelleen.';
+  if (e.code === '42501' || e.code === 'PGRST301' || status === 401 || status === 403 || /\bJWT\b|row-level security|permission denied/i.test(s))
+    return 'Ei oikeutta. Kirjaudu ulos ja sisään ja yritä uudelleen.';
+  return mika + ' epäonnistui. Yritä uudelleen.';
+}
+
+// PATCH yhteen quotes-riviin. true vain jos rivi oikeasti päivittyi, muuten näytetään virhe suomeksi.
+async function patchQuote(id, body, mika, lisa) {
+  let err = null, status;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/quotes?id=eq.${id}`, {
+      method: 'PATCH',
+      headers: {
+        apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`,
+        'Content-Type': 'application/json', Prefer: 'return=representation'
+      },
+      body: JSON.stringify(body)
+    });
+    status = res.status;
+    if (!res.ok) {
+      const t = await res.text().catch(() => '');
+      try { err = JSON.parse(t); } catch(e) { err = { message: t }; }
+    } else {
+      const rows = await res.json().catch(() => null);
+      if (!Array.isArray(rows) || !rows.length) err = { message: 'PATCH ei päivittänyt yhtään riviä' };
+    }
+  } catch(e) { err = e; }
+  if (!err) return true;
+  alert(virheTeksti(err, mika, status) + (lisa ? '\n' + lisa : ''));
+  return false;
+}
+
 async function renameTemplate(id) {
   const t = allQuotes.find(x => x.id === id);
   if (!t) return;
@@ -545,19 +595,7 @@ async function renameTemplate(id) {
   if (name === null) return; // peruttu
   const trimmed = name.trim();
   if (!trimmed) { alert('Mallille pitää antaa nimi.'); return; }
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/quotes?id=eq.${id}`, {
-    method: 'PATCH',
-    headers: {
-      apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`,
-      'Content-Type': 'application/json', Prefer: 'return=representation'
-    },
-    body: JSON.stringify({ template_name: trimmed })
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    alert('Nimen tallennus epäonnistui.\n' + errText);
-    return;
-  }
+  if (!(await patchQuote(id, { template_name: trimmed }, 'Nimen tallennus'))) return;
   t.template_name = trimmed;
   renderTemplates();
 }
@@ -574,12 +612,54 @@ function editTemplate(id) {
   window.location.href = dest + '?id=' + id;
 }
 
-function copyTemplate(id) {
+// Kopioinnin hintavalinta (29.12.2026) — sama malli kuin tarjous.html:n askKeepPrices. Ennen tässä oli
+// confirm(), jossa "Peruuta" haki uudet hinnat. Palauttaa 'keep' | 'fresh' | null (null = ei tehdä mitään).
+function askKeepPrices(opts) {
+  return new Promise(resolve => {
+    const ov = document.createElement('div');
+    ov.className = 'modal-overlay open';
+    ov.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="askTitle">
+        <h2 id="askTitle">${opts.title}</h2>
+        <button type="button" class="btn btn-primary" data-choice="keep" style="text-align:left;white-space:normal;padding:10px 14px;">
+          <div>${opts.keepLabel}</div>
+          <div style="font-size:11px;font-weight:400;opacity:0.9;margin-top:3px;letter-spacing:0;">${opts.keepHint}</div>
+        </button>
+        <button type="button" class="btn btn-ghost" data-choice="fresh" style="text-align:left;white-space:normal;padding:10px 14px;">
+          <div>${opts.freshLabel}</div>
+          <div style="font-size:11px;font-weight:400;margin-top:3px;letter-spacing:0;">${opts.freshHint}</div>
+        </button>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost btn-sm" data-choice="">Peruuta</button>
+        </div>
+      </div>`;
+    const onKey = e => { if (e.key === 'Escape') done(null); };
+    const done = v => { document.removeEventListener('keydown', onKey); ov.remove(); resolve(v); };
+    ov.addEventListener('click', e => {
+      e.stopPropagation();
+      if (e.target === ov) return done(null);
+      const b = e.target.closest('[data-choice]');
+      if (b) done(b.dataset.choice || null);
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(ov);
+    ov.querySelector('[data-choice="keep"]').focus();
+  });
+}
+
+async function copyTemplate(id) {
   // 2026-09-28 (kohta 1/5): kysytään säilytetäänkö mallin tallennetut hinnat ja pyöristys,
   // vai haetaanko tuoreet hinnat hinnastosta — sama valinta kuin tarjous.html:n/myymala.html:n
   // "Lataa malli" -toiminnossa.
-  const keepPrices = confirm('Kopioidaanko malli tallennetuilla hinnoilla?\n\nOK = Säilytä mallin hinnat (ja pyöristys)\nPeruuta = Hae uudet hinnat hinnastosta');
-  window.location.href = 'tarjous.html?copy=' + id + '&keepPrices=' + (keepPrices ? '1' : '0');
+  const choice = await askKeepPrices({
+    title: 'Ladataanko mallin hinnat?',
+    keepLabel: 'Säilytä mallin hinnat',
+    keepHint: 'Mallin tallennetut hinnat ja pyöristys tulevat sellaisenaan.',
+    freshLabel: 'Hae uudet hinnat hinnastosta',
+    freshHint: 'Hinnat haetaan hinnastosta, mallin pyöristys jätetään pois.'
+  });
+  if (!choice) return; // Peruuta = ei kopioida
+  window.location.href = 'tarjous.html?copy=' + id + '&keepPrices=' + (choice === 'keep' ? '1' : '0');
 }
 
 function esc(s) {
@@ -762,19 +842,8 @@ async function setStatus(id, status, isTemplate) {
   } else {
     body = { is_template: false, status };
   }
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/quotes?id=eq.${id}`, {
-    method: 'PATCH',
-    headers: {
-      apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`,
-      'Content-Type': 'application/json', Prefer: 'return=representation'
-    },
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    alert('Tallennus epäonnistui, muutosta ei tehty.\n' + errText);
-    return; // ei päivitetä paikallista dataa jos tallennus ei onnistunut
-  }
+  // ei päivitetä paikallista dataa jos tallennus ei onnistunut
+  if (!(await patchQuote(id, body, 'Tallennus', 'Muutosta ei tehty.'))) return;
   const q = allQuotes.find(x => x.id === id);
   if (q) {
     q.is_template = isTemplate;
@@ -799,19 +868,7 @@ async function deleteQuote(id) {
   const q = allQuotes.find(x => x.id === id);
   const label = q ? (q.is_template ? (q.template_name || 'malli') : (q.quote_number || 'tarjous')) : 'tämä rivi';
   if (!confirm('Poistetaanko "' + label + '"?\n\nSe katoaa listoilta, muttei häviä kannasta pysyvästi.')) return;
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/quotes?id=eq.${id}`, {
-    method: 'PATCH',
-    headers: {
-      apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`,
-      'Content-Type': 'application/json', Prefer: 'return=representation'
-    },
-    body: JSON.stringify({ deleted_at: new Date().toISOString() })
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    alert('Poisto epäonnistui.\n' + errText);
-    return;
-  }
+  if (!(await patchQuote(id, { deleted_at: new Date().toISOString() }, 'Poisto'))) return;
   allQuotes = allQuotes.filter(x => x.id !== id);
   updateCounts();
   applyFilters();

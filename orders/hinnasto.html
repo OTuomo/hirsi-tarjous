@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 18:20 — yksikkö säilyy tuotetta muokattaessa -->
+<!-- Claude-versio: 2026-12-29 19:30 — opastus: piilotus poiston tilalle, kate puuttuu -kysymys ja välilehti, virheet suomeksi -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -232,7 +232,7 @@
   .badge-assembly { background: rgba(91,155,213,0.12); color: #5b9bd5; border: 1px solid rgba(91,155,213,0.3); }
 
   /* VÄLILEHDET */
-  .tabs { display: flex; gap: 4px; margin-bottom: 16px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
   .tab-btn {
     padding: 7px 16px; border-radius: 4px; border: 1px solid var(--border);
     background: transparent; color: var(--text-dim);
@@ -332,6 +332,26 @@
   }
   #toast.success { border-color: var(--success); color: var(--success); }
   #toast.error   { border-color: var(--danger);  color: var(--danger); }
+  /* Virhe pysyy kunnes suljetaan → ylhäällä, ettei se peitä Tallenna-nappia (29.12.2026) */
+  #toast[role="alert"] { top: 8px; bottom: auto; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: min(440px, calc(100vw - 32px)); align-items: flex-start; gap: 12px; line-height: 1.5; }
+  .toast-close { background: none; border: none; color: inherit; font: inherit; font-size: 14px; cursor: pointer; padding: 0 4px; flex: none; }
+
+  /* KYSYMYSIKKUNA (askModal) — tuoteikkunan päällä */
+  .ask-backdrop { z-index: 200; }
+  .ask-backdrop .modal { width: 460px; }
+  .ask-body { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+  .ask-body p + p, .ask-body p + ul, .ask-body ul + p { margin-top: 10px; }
+  .ask-body ul { padding-left: 20px; }
+  .ask-backdrop .form-actions { flex-wrap: wrap; }
+  .ask-backdrop .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+  .kate-hint { font-size: 12px; color: var(--warn); font-family: 'IBM Plex Mono', monospace; margin-top: 4px; line-height: 1.5; }
+
+  /* KATE PUUTTUU -näkymä */
+  .nokate-group { margin-bottom: 32px; }
+  .nokate-title { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+  .nokate-sub { font-size: 12px; color: var(--text-dim); margin-bottom: 10px; }
+
   @keyframes slideup {
     from { transform: translateY(8px); opacity: 0; }
     to   { transform: translateY(0);   opacity: 1; }
@@ -486,6 +506,7 @@
   <div class="tabs">
     <button class="tab-btn active" id="tab-all" onclick="switchTab('all')">Hinnasto</button>
     <button class="tab-btn" id="tab-low" onclick="switchTab('low')">⚠ Vähänä <span class="tab-count" id="cnt-low">—</span></button>
+    <button class="tab-btn" id="tab-nokate" onclick="switchTab('nokate')">Kate puuttuu <span class="tab-count" id="cnt-nokate"></span></button>
   </div>
 
   <!-- HINNASTO-NÄKYMÄ -->
@@ -522,6 +543,9 @@
   </div>
 
   </div><!-- /view-all -->
+
+  <!-- KATE PUUTTUU -näkymä, ks. renderNoKate() -->
+  <div id="view-nokate" style="display:none;"></div>
 
   <!-- VÄHÄNÄ-NÄKYMÄ -->
   <div id="view-low" style="display:none;">
@@ -602,6 +626,7 @@
           <div class="form-group">
             <label>Kate %</label>
             <input type="number" id="fKate" step="0.1" min="0" max="999" placeholder="0" oninput="laskeMyynnin()">
+            <div class="kate-hint" id="kateHint" role="status" style="display:none;">Kate 0 %: tuote myydään ostohinnalla.</div>
           </div>
           <div class="form-group">
             <label>Pakkauskoko (kpl)</label>
@@ -609,7 +634,7 @@
           </div>
           <div class="form-group">
             <label>Myyntihinta alv 0% <span style="color:var(--accent)">(laskettu)</span></label>
-            <input type="number" id="fPrice" step="0.0001" min="0" placeholder="—" style="color:var(--accent);">
+            <input type="number" id="fPrice" step="0.0001" min="0" placeholder="—" style="color:var(--accent);" oninput="updateKateHint()">
             <div id="grossPreviewSimple" style="font-size:12px;color:var(--text-dim);font-family:'IBM Plex Mono',monospace;margin-top:4px;">—</div>
           </div>
         </div>
@@ -810,7 +835,7 @@
 </div>
 
 <!-- TOAST -->
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="auth-guard.js"></script>
 <script>
@@ -856,7 +881,78 @@ function switchTab(tab) {
   document.getElementById('tab-low').classList.toggle('active', tab === 'low');
   document.getElementById('view-all').style.display = tab === 'all' ? '' : 'none';
   document.getElementById('view-low').style.display = tab === 'low' ? '' : 'none';
+  document.getElementById('tab-nokate').classList.toggle('active', tab === 'nokate');
+  document.getElementById('view-nokate').style.display = tab === 'nokate' ? '' : 'none';
   if (tab === 'low') renderLowStock();
+  if (tab === 'nokate') renderNoKate();
+}
+
+// ── Kate puuttuu (29.12.2026) ──────────────────────────────
+// Työt ym. (kategorian stock_mode 'none') eivät kuulu listaan. Jos kategorioita ei saatu kannasta,
+// varalistassa kaikki ovat 'piece' → ei rajausta.
+function isNoKate(p) {
+  const model = p.pricing_model || 'simple';
+  if ((p.status || 'active') === 'hidden' || (model !== 'simple' && model !== 'cubic') || p.is_assembly) return false;
+  if (Number(p.kate_percent)) return false;
+  const c = catByName(p.category);
+  return !(c && c.stock_mode === 'none');
+}
+
+function updateNoKateCount() {
+  const n = allProducts.filter(isNoKate).length;
+  document.getElementById('cnt-nokate').textContent = n || '';
+}
+
+const costText = (p) => {
+  const cubic = p.pricing_model === 'cubic';
+  const v = Number(cubic ? p.kuutiohinta : p.ostohinta);
+  return v > 0 ? fmtMoney(v) + (cubic ? ' €/m³' : ' €') : 'puuttuu';
+};
+
+function renderNoKate() {
+  const box = document.getElementById('view-nokate');
+  const list = allProducts.filter(isNoKate);
+  if (!list.length) {
+    box.replaceChildren(h('div', { class: 'empty-state' }, 'Kaikilla tuotteilla on kate ✓'));
+    return;
+  }
+  const openBtn = (p) => h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => openEdit(p.id) }, 'Avaa');
+  const priceTxt = (p) => fmtMoney(Number(p.price) || 0) + ' €';
+  const catTable = (cat, prods) => {
+    prods.sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''), 'fi', { numeric: true }));
+    return h('div', { class: 'low-category' },
+      h('div', { class: 'low-cat-title' }, cat),
+      h('div', { class: 'table-wrap', style: 'border-radius:0 0 4px 4px;' },
+        h('table', null,
+          h('thead', null, h('tr', null,
+            h('th', { style: 'width:100px' }, 'Koodi'), h('th', null, 'Nimike'),
+            h('th', { style: 'width:170px;text-align:right' }, 'Ostohinta'), h('th', { style: 'width:170px;text-align:right' }, 'Myyntihinta'),
+            h('th', { style: 'width:90px' }))),
+          h('tbody', null, prods.map(p => h('tr', null,
+            h('td', { class: 'mono' }, p.code || '—'), h('td', null, p.name || ''),
+            h('td', { class: 'mono', style: 'text-align:right' }, costText(p)),
+            h('td', { class: 'price' }, priceTxt(p)),
+            h('td', { class: 'actions' }, openBtn(p)))))),
+        h('div', { class: 'card-list' }, prods.map(p => h('div', { class: 'product-card' },
+          h('div', { class: 'card-top' }, h('div', { class: 'card-name' }, p.name || '—'), h('div', { class: 'card-price' }, priceTxt(p))),
+          h('div', { class: 'card-bottom' },
+            h('span', { class: 'card-code' }, p.code || '—'),
+            h('span', { class: 'card-code' }, 'ostohinta ' + costText(p)),
+            h('div', { class: 'card-actions' }, openBtn(p))))))));
+  };
+  const group = (title, sub, items) => {
+    if (!items.length) return null;
+    const byCat = new Map();
+    items.forEach(p => { const c = p.category || 'Ei kategoriaa'; if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push(p); });
+    return h('section', { class: 'nokate-group' },
+      h('h3', { class: 'nokate-title' }, title + ' (' + items.length + ')'),
+      h('p', { class: 'nokate-sub' }, sub),
+      [...byCat.keys()].sort((a, b) => a.localeCompare(b, 'fi')).map(c => catTable(c, byCat.get(c))));
+  };
+  box.replaceChildren(...[
+    group('Myyntihinta puuttuu', 'Nämä voi myydä myymälässä vahingossa nollalla.', list.filter(p => !(Number(p.price) > 0))),
+    group('Myydään ostohinnalla', 'Osa voi olla tahallisia.', list.filter(p => Number(p.price) > 0))
+  ].filter(Boolean));
 }
 
 function renderLowStock() {
@@ -1043,6 +1139,7 @@ function stockLocsText(p) {
 function dbErrorMsg(error) {
   console.error('Tietokantavirhe', error);
   const code = error && error.code, msg = (error && error.message) || '';
+  if (NET_RE.test(msg)) return NET_MSG;
   if (code === '23505' && /stock_locations_name_uq/.test(msg)) return 'Samanniminen varastopaikka on jo olemassa.';
   if (code === '23505' && /stock_items_product_uq/.test(msg)) return 'Tällä tuotteella on jo varastonimike. Lataa sivu uudelleen.';
   if (code === '23505' && /stock_items_name_uq/.test(msg)) return 'Varastossa on jo samanniminen nimike. Nimeä tuote tai varaston nimike eri nimellä.';
@@ -1053,6 +1150,58 @@ function dbErrorMsg(error) {
   if (code === '42501' || code === 'PGRST301' || /permission denied|row-level security|JWT/i.test(msg)) return 'Ei oikeutta tähän toimintoon. Kirjaudu ulos ja sisään ja yritä uudelleen.';
   if (code === '23514') return 'Tietokanta hylkäsi arvot (tarkista määrä ja viite).';
   return 'Kirjaus epäonnistui. Yritä uudelleen.';
+}
+
+// ── Virheet selkokielellä (29.12.2026) ─────────────────────
+const NET_RE = /Failed to fetch|NetworkError|Load failed/i;
+const NET_MSG = 'Verkkoyhteys ei toimi. Tarkista yhteys ja yritä uudelleen.';
+// Tekninen virhe konsoliin, käyttäjälle suomeksi; fallback = tilanteen mukainen ohje
+function userError(error, fallback) {
+  console.error(error);
+  const code = error && error.code, msg = (error && error.message) || '';
+  if (NET_RE.test(msg)) return NET_MSG;
+  if (code === '42501' || code === 'PGRST301' || /permission denied|row-level security|JWT/i.test(msg)) return 'Ei oikeutta. Kirjaudu ulos ja sisään ja yritä uudelleen.';
+  return fallback;
+}
+
+// ── Kysymysikkuna (29.12.2026) ─────────────────────────────
+// askModal({title, body, actions:[{label, value, cls, focus}]}) → Promise<value | null (Esc / Peruuta)>.
+// Oma taustansa, ei koske tuoteikkunaan (#modal), joka voi olla auki alla.
+let askOpen = false;
+function askModal({ title, body, actions }) {
+  if (askOpen) return Promise.resolve(null);
+  askOpen = true;
+  return new Promise((resolve) => {
+    const prevFocus = document.activeElement;
+    const openedAt = performance.now();
+    const done = (v) => {
+      document.removeEventListener('keydown', onKey, true);
+      back.remove(); askOpen = false;
+      if (prevFocus && prevFocus.isConnected) prevFocus.focus();
+      resolve(v);
+    };
+    const btns = actions.map(a => h('button', { type: 'button', class: 'btn ' + (a.cls || 'btn-ghost'), onclick: (e) => {
+      if (e.detail > 0 && performance.now() - openedAt < 300) return; // avaavan kaksoisklikkauksen toinen painallus
+      done(a.value);
+    } }, a.label));
+    const back = h('div', { class: 'modal-backdrop open ask-backdrop' },
+      h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'askTitle' },
+        h('div', { class: 'modal-title', id: 'askTitle' }, title),
+        h('div', { class: 'ask-body' }, body),
+        h('div', { class: 'form-actions' }, btns)));
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+      else if (e.key === 'Enter' && e.repeat) e.preventDefault();
+      else if (e.key === 'Tab') { // fokus pysyy ikkunassa
+        e.preventDefault();
+        const i = btns.indexOf(document.activeElement);
+        btns[(i + (e.shiftKey ? -1 : 1) + btns.length) % btns.length].focus();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(back);
+    btns[Math.max(0, actions.findIndex(a => a.focus))].focus();
+  });
 }
 
 // Pieni DOM-apuri (sama idea kuin varasto.html:ssä)
@@ -1382,13 +1531,15 @@ async function loadProducts() {
     loadStock()
   ]);
   const { data, error } = res;
-  if (error) { showToast('Virhe ladattaessa: ' + error.message, 'error'); return; }
+  if (error) { showToast(userError(error, 'Tuotteiden lataus epäonnistui. Lataa sivu uudelleen.'), 'error'); return; }
   allProducts = data || [];
   buildCategoryFilter();
   applyFilters();
   updateStats();
   updateLowCount();
+  updateNoKateCount();
   if (currentTab === 'low') renderLowStock();
+  if (currentTab === 'nokate') renderNoKate();
   if (catModal.classList.contains('open')) renderCatList();
   if (!stockOk) showToast('Varaston saldoja ei saatu ladattua — Varasto-sarake ja Vähänä eivät näy. Lataa sivu uudelleen.', 'error');
 }
@@ -1524,6 +1675,17 @@ function updateGrossPreview() {
   if (el) el.textContent = net > 0 ? '≈ ' + fmtPrice4(grossPrice(net, vat)) + ' € (sis. alv)' : '—';
 }
 
+// Kate puuttuu ja hinta on sama kuin ostohinta (käsin annettu korkeampi hinta ei ole "ostohinnalla")
+function soldAtCost(price) {
+  const osto = parseFloat(document.getElementById('fOstohinta').value) || 0;
+  const kpl  = parseFloat(document.getElementById('fKpl').value) || 1;
+  return osto > 0 && !(parseFloat(document.getElementById('fKate').value) || 0) && !(price > osto * kpl + 0.0001);
+}
+function updateKateHint() {
+  const show = document.getElementById('fPricingModel').value === 'simple' && soldAtCost(parseFloat(document.getElementById('fPrice').value) || 0);
+  document.getElementById('kateHint').style.display = show ? '' : 'none';
+}
+
 function laskeMyynnin() {
   const model = document.getElementById('fPricingModel').value;
   if (model === 'assembly') return;
@@ -1533,6 +1695,7 @@ function laskeMyynnin() {
     const kpl   = parseFloat(document.getElementById('fKpl').value) || 1;
     const tulos = osto * (1 + kate) * kpl;
     document.getElementById('fPrice').value = tulos > 0 ? tulos.toFixed(4) : '';
+    updateKateHint();
   } else {
     const kuutio    = parseFloat(document.getElementById('fKuutiohinta').value) || 0;
     const tyosto    = parseFloat(document.getElementById('fTyosto').value)      || 0;
@@ -1623,7 +1786,7 @@ function renderTable() {
       <td>${statusBadge}</td>
       <td class="actions">
         <button class="btn btn-ghost btn-sm btn-icon" onclick="openEdit('${p.id}')" title="Muokkaa">✎</button>
-        <button class="btn btn-danger btn-sm btn-icon" onclick="deleteProduct('${p.id}', '${esc(p.name || p.code || '')}')">✕</button>
+        <button class="btn btn-danger btn-sm btn-icon" onclick="deleteProduct('${p.id}')" title="Poista tai piilota" aria-label="Poista tai piilota">✕</button>
       </td>
     </tr>`;
   }).join('');
@@ -1655,7 +1818,7 @@ function renderTable() {
         ${statusBadge}
         <div class="card-actions">
           <button class="btn btn-ghost btn-sm btn-icon" onclick="openEdit('${p.id}')">✎</button>
-          <button class="btn btn-danger btn-sm btn-icon" onclick="deleteProduct('${p.id}', '${esc(p.name || p.code || '')}')">✕</button>
+          <button class="btn btn-danger btn-sm btn-icon" onclick="deleteProduct('${p.id}')" title="Poista tai piilota" aria-label="Poista tai piilota">✕</button>
         </div>
       </div>
     </div>`;
@@ -1776,6 +1939,11 @@ async function openEdit(id) {
 
   document.getElementById('fPrice').value = p.price ?? '';
   togglePricingFields();
+  // Käsin annettu hinta ilman ostohintaa: laskenta tyhjensi kentän, ja tallennus olisi kirjoittanut hinnaksi 0 (29.12.2026)
+  if ((p.pricing_model || 'simple') === 'simple' && !(Number(p.ostohinta) > 0) && Number(p.price) > 0) {
+    document.getElementById('fPrice').value = p.price;
+    updateGrossPreview();
+  }
   modal.classList.add('open');
   // Saldo voi olla muuttunut varastossa sivun latauksen jälkeen → päivitä taustalla
   refreshStock({ keepPanel: true });
@@ -1796,8 +1964,7 @@ function productDbErrorMsg(error) {
     return 'Pakollinen tieto puuttuu: ' + (PRODUCT_FIELD_FI[col] || col || 'tuntematon kenttä') + ' – tuotetta ei tallennettu.';
   }
   if (error && error.code === '23503' && /category/i.test(msg)) return 'Kategoriaa ei löydy kategorialistasta – lataa sivu uudelleen.';
-  if (error && error.code === '42501') return 'Ei oikeutta tallentaa – kirjaudu uudelleen.';
-  return 'Virhe tallennuksessa: ' + msg;
+  return userError(error, 'Tallennus epäonnistui. Yritä uudelleen.');
 }
 
 async function saveProduct() {
@@ -1879,12 +2046,20 @@ async function saveProduct() {
     showToast('Lisää vähintään yksi komponentti kokoonpanolle', 'error'); return;
   }
 
+  if (!(await confirmKate(payload))) return;
+
   const saveBtn = document.getElementById('saveBtn');
+  if (saveBtn.disabled) return;
   saveBtn.disabled = true; saveBtn.textContent = 'Tallennetaan…';
 
   let error, productId = editingId;
   if (editingId) {
-    ({ error } = await db.from('products').update(payload).eq('id', editingId));
+    const { data, error: upErr } = await db.from('products').update(payload).eq('id', editingId).select('id');
+    error = upErr;
+    if (!error && !(data && data.length)) {
+      saveBtn.disabled = false; saveBtn.textContent = 'Tallenna';
+      showToast('Tallennus ei onnistunut. Kirjaudu ulos ja sisään ja yritä uudelleen.', 'error'); return;
+    }
   } else {
     const { data, error: insErr } = await db.from('products').insert([payload]).select('id').single();
     error = insErr;
@@ -1905,16 +2080,19 @@ async function saveProduct() {
   }
 
   // Kokoonpanon komponentit: poistetaan vanhat rivit ja kirjoitetaan nykyiset
+  let compWarn = null; // näytetään lopuksi onnistumisilmoituksen TILALLA
+  const compFail = (e) => 'Tuote tallentui, mutta kokoonpanon osia ei saatu tallennettua. ' + userError(e, 'Avaa tuote, tarkista osat ja tallenna uudelleen.');
   if (productId) {
-    await db.from('product_components').delete().eq('parent_product_id', productId);
-    if (model === 'assembly' && assemblyComponents.length > 0) {
+    const { error: delErr } = await db.from('product_components').delete().eq('parent_product_id', productId).select();
+    if (delErr) { if (model === 'assembly') compWarn = compFail(delErr); else console.error(delErr); }
+    else if (model === 'assembly' && assemblyComponents.length > 0) {
       const rows = assemblyComponents.map(c => ({
         parent_product_id: productId,
         component_product_id: c.productId,
         quantity: parseFloat(c.quantity) || 0
       }));
-      const { error: compErr } = await db.from('product_components').insert(rows);
-      if (compErr) showToast('Tuote tallentui, mutta komponenttien tallennus epäonnistui: ' + compErr.message, 'error');
+      const { data: compData, error: compErr } = await db.from('product_components').insert(rows).select();
+      if (compErr || !(compData && compData.length)) compWarn = compFail(compErr);
     }
   }
 
@@ -1932,15 +2110,139 @@ async function saveProduct() {
     showToast('Tuote lisätty ✓ — voit nyt lisätä sen varastoon', 'success');
     return;
   }
+  if (compWarn) { showToast(compWarn, 'error'); return; }
   showToast(wasNew ? 'Tuote lisätty ✓' : 'Tuote päivitetty ✓', 'success');
 }
 
-async function deleteProduct(id, name) {
-  if (!confirm(`Poistetaanko tuote "${name}"?\n\nTuotetta ei voi palauttaa.`)) return;
-  const { error } = await db.from('products').delete().eq('id', id);
-  if (error) { showToast('Virhe poistamisessa: ' + error.message, 'error'); return; }
-  showToast('Tuote poistettu', 'success');
-  loadProducts();
+// ── Kate puuttuu -kysymys tallennuksessa (29.12.2026) ──────
+// Palauttaa true = tallennetaan. Osa 0-katteista on tahallisia → kysytään vain kun tilanne on uusi tai outo.
+async function confirmKate(payload) {
+  if (payload.pricing_model !== 'simple' || !(payload.ostohinta > 0) || payload.kate_percent || payload.status === 'hidden') return true;
+  const c = catByName(payload.category);
+  if (c && c.stock_mode === 'none') return true;
+  const saved = editingId ? allProducts.find(x => x.id === editingId) : null;
+  const odd = !saved || Number(saved.kate_percent) > 0 || !(Number(saved.price) > 0);
+  const code = payload.supplier_code || '';
+  if (/^\d{1,3}([.,]\d)?$/.test(code) && (odd || code !== (saved.supplier_code || ''))) {
+    const ans = await askModal({
+      title: `Kuuluiko ${code} kenttään Kate %?`,
+      body: h('p', null, `Toimittajan tuotenumerossa lukee ${code}, ja kate puuttuu.`),
+      actions: [
+        { label: 'Peruuta', value: null },
+        { label: 'Tallenna näin', value: 'save' },
+        { label: 'Siirrä kenttään Kate %', value: 'move', cls: 'btn-primary', focus: true }
+      ]
+    });
+    if (ans === 'move') {
+      document.getElementById('fKate').value = code.replace(',', '.');
+      document.getElementById('fSupplierCode').value = '';
+      laskeMyynnin();
+      document.getElementById('fKate').focus();
+    }
+    return ans === 'save';
+  }
+  if (!odd || !soldAtCost(payload.price)) return true;
+  const ans = await askModal({
+    title: 'Kate puuttuu',
+    body: h('p', null, `Tuote myydään ostohinnalla ${fmtMoney(payload.price)} €.`),
+    actions: [
+      { label: 'Peruuta', value: null },
+      { label: 'Tallenna ilman katetta', value: 'save' },
+      { label: 'Lisää kate', value: 'add', cls: 'btn-primary', focus: true }
+    ]
+  });
+  if (ans === 'add') document.getElementById('fKate').focus();
+  return ans === 'save';
+}
+
+// ── Poisto → piilotus (29.12.2026) ─────────────────────────
+// Käytössä olevaa tuotetta ei poisteta (historia säilyy), vaan se tarjotaan piilotettavaksi.
+const CHECK_FAIL_MSG = 'Tuotteen käyttöä ei saatu tarkistettua, joten sitä ei poistettu. Tarkista verkkoyhteys ja yritä uudelleen.';
+let deleteBusy = false;
+
+async function productUsage(id) {
+  const [items, comps, quotes, bal] = await Promise.all([
+    db.from('stock_items').select('id,active').eq('product_id', id),
+    db.from('product_components').select('parent_product_id').eq('component_product_id', id),
+    db.from('quotes').select('id', { count: 'exact', head: true }).ilike('sections_json', '%' + id + '%'), // myös mallit ja poistetut
+    db.from('stock_product_balances').select('product_id,kind,unit,qty_now,jm_now').eq('product_id', id)
+  ]);
+  const error = items.error || comps.error || quotes.error;
+  if (error || typeof quotes.count !== 'number') throw error || new Error('Tarjousten määrää ei saatu');
+  if (bal.error) console.warn('Saldoa ei saatu', bal.error);
+  const b = bal.error ? stockBal.get(id) : (bal.data || []).find(x => x.product_id === id);
+  const reasons = [];
+  if ((items.data || []).length) reasons.push('sillä on varastohistoriaa');
+  if ((comps.data || []).length) reasons.push('se on osana kokoonpanoa');
+  if (quotes.count > 0) reasons.push(`se on ${quotes.count} tarjouksessa, ostoksessa tai mallissa`);
+  let saldo = '';
+  if (b && Number(b.qty_now) > 0) saldo = b.kind === 'length_piece' ? fjm.format(nnum(b.jm_now)) + ' jm' : fint.format(Number(b.qty_now)) + ' ' + (b.unit || 'kpl');
+  return { reasons, saldo };
+}
+
+// Ikkuna, kun poisto ei käy: piilotus tarjolla (tai tieto, että tuote on jo piilotettu)
+async function offerHide(p, label, reasons, saldo) {
+  const hidden = p.status === 'hidden';
+  const ans = await askModal({
+    title: 'Tuotetta ei voi poistaa',
+    body: [
+      h('p', null, `"${label}" on käytössä:`),
+      h('ul', null, reasons.map(r => h('li', null, r))),
+      h('p', null, hidden ? 'Tuote on jo piilotettu, joten sitä ei tarvitse poistaa.'
+        : 'Voit piilottaa sen. Silloin se ei näy tarjouksissa eikä myymälässä, mutta vanhat tiedot säilyvät.'),
+      saldo ? h('p', null, `Varastossa on vielä ${saldo}. Saldo jää varastoon ja varaston arvoon.`) : null
+    ],
+    actions: hidden ? [{ label: 'Sulje', value: null, focus: true }]
+      : [{ label: 'Peruuta', value: null }, { label: 'Piilota tuote', value: 'hide', cls: 'btn-primary', focus: true }]
+  });
+  if (ans === 'hide') await hideProduct(p.id);
+}
+
+async function hideProduct(id) {
+  const { data, error } = await db.from('products').update({ status: 'hidden', active: false }).eq('id', id).select('id');
+  if (error || !(data && data.length)) {
+    showToast(userError(error, 'Tuotetta ei saatu piilotettua. Lataa sivu uudelleen ja yritä uudelleen.'), 'error'); return;
+  }
+  showToast('Tuote piilotettu. Löydät sen valitsemalla tilaksi Piilotetut.', 'success');
+  await loadProducts();
+}
+
+async function deleteProduct(id) {
+  const p = allProducts.find(x => x.id === id);
+  if (!p || deleteBusy) return;
+  deleteBusy = true;
+  try {
+    const label = [p.code, p.name].filter(Boolean).join(' ');
+    let use;
+    try { use = await productUsage(id); }
+    catch (e) { console.error(e); showToast(CHECK_FAIL_MSG, 'error'); return; }
+    if (use.reasons.length) { await offerHide(p, label, use.reasons, use.saldo); return; }
+
+    const ans = await askModal({
+      title: 'Poistetaanko tuote pysyvästi?',
+      body: [h('p', null, `"${label}"`), h('p', null, 'Tuotetta ei voi palauttaa.')],
+      actions: [
+        { label: 'Peruuta', value: null, focus: true },
+        p.status === 'hidden' ? null : { label: 'Piilota tuote', value: 'hide', cls: 'btn-secondary' },
+        { label: 'Poista pysyvästi', value: 'delete', cls: 'btn-danger' }
+      ].filter(Boolean)
+    });
+    if (ans === 'hide') { await hideProduct(id); return; }
+    if (ans !== 'delete') return;
+
+    const { data, error } = await db.from('products').delete().eq('id', id).select('id');
+    if (error && error.code === '23503') { // käyttö ilmestyi tarkistuksen jälkeen (tai jokin muu viittaus)
+      console.error(error);
+      await offerHide(p, label, ['siihen viitataan muualla järjestelmässä'], use.saldo); return;
+    }
+    if (error || !(data && data.length)) {
+      showToast(userError(error, 'Tuotetta ei poistettu. Lataa sivu uudelleen ja yritä uudelleen.'), 'error'); return;
+    }
+    showToast('Tuote poistettu', 'success');
+    await loadProducts();
+  } catch (e) {
+    showToast(userError(e, 'Toiminto epäonnistui. Lataa sivu uudelleen ja yritä uudelleen.'), 'error');
+  } finally { deleteBusy = false; }
 }
 
 // ── CSV Import ─────────────────────────────────────────────
@@ -2048,7 +2350,7 @@ document.getElementById('csvImportBtn').addEventListener('click', async () => {
       const newRows = names.map((name, i) => ({ name, sort_order: maxSort + 10 * (i + 1) }));
       const { data: insCats, error: catErr } = await db.from('product_categories').insert(newRows).select();
       if (catErr || !insCats || insCats.length !== newRows.length) {
-        showToast('Kategorioiden lisäys epäonnistui: ' + (catErr ? catErr.message : 'oikeusongelma?'), 'error');
+        showToast(userError(catErr, 'Kategorioiden lisäys epäonnistui, tuontia ei tehty. Yritä uudelleen.'), 'error');
         btn.disabled = false; btn.textContent = 'Tuo tuotteet'; return;
       }
       await loadCategories();
@@ -2060,16 +2362,16 @@ document.getElementById('csvImportBtn').addEventListener('click', async () => {
   let err = null;
 
   if (withCode.length) {
-    const { error } = await db.from('products').upsert(withCode, { onConflict: 'code' });
-    if (error) err = error;
+    const { data, error } = await db.from('products').upsert(withCode, { onConflict: 'code' }).select('id');
+    if (error || !(data && data.length)) err = error || {};
   }
   if (!err && withoutCode.length) {
-    const { error } = await db.from('products').insert(withoutCode);
-    if (error) err = error;
+    const { data, error } = await db.from('products').insert(withoutCode).select('id');
+    if (error || !(data && data.length)) err = error || {};
   }
 
   if (err) {
-    showToast('Tuontivirhe: ' + productDbErrorMsg(err).replace(/^Virhe tallennuksessa: /, ''), 'error');
+    showToast('Tuontivirhe: ' + productDbErrorMsg(err), 'error');
     btn.disabled = false; btn.textContent = 'Tuo tuotteet';
     return;
   }
@@ -2229,13 +2531,12 @@ function updateCatWarn() {
 
 function catErrorMsg(error) {
   console.error('product_categories', error);
-  const code = error && error.code, msg = (error && error.message) || '';
+  const code = error && error.code;
   if (code === '23P01') return 'Koodiväli menee päällekkäin toisen kategorian kanssa.';
   if (code === '23505') return 'Samanniminen kategoria on jo olemassa.';
   if (code === '23503') return 'Kategoriaa käytetään tuotteissa tai varaston nimikkeissä, joten sitä ei voi poistaa. Piilota se sen sijaan.';
   if (code === '23514') return 'Tarkista nimi (1–40 merkkiä) ja koodiväli.';
-  if (code === '42501' || /permission denied|row-level security|JWT/i.test(msg)) return 'Ei oikeutta. Kirjaudu ulos ja sisään ja yritä uudelleen.';
-  return 'Tallennus epäonnistui: ' + msg;
+  return userError(error, 'Tallennus epäonnistui. Yritä uudelleen.');
 }
 
 async function saveCategory() {
@@ -2429,17 +2730,27 @@ function fmtPrice4(n) {
   return Number(n).toLocaleString('fi-FI', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 }
 
+// 2–4 desimaalia (yksikköhinnat, kate-näkymät)
+function fmtMoney(n) {
+  return Number(n).toLocaleString('fi-FI', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+}
+
 function esc(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
 let toastTimer;
+// Virhe pysyy kunnes suljetaan (✕) tai uusi ilmoitus korvaa sen; muut 3,5 s (29.12.2026)
 function showToast(msg, type = '') {
   clearTimeout(toastTimer);
-  toast.textContent = msg;
-  toast.className   = type;
-  toast.style.display = 'block';
-  toastTimer = setTimeout(() => { toast.style.display = 'none'; }, 3500);
+  const err = type === 'error';
+  toast.setAttribute('role', err ? 'alert' : 'status');
+  toast.setAttribute('aria-live', err ? 'assertive' : 'polite');
+  toast.className = type;
+  toast.replaceChildren(h('span', null, msg));
+  if (err) toast.append(h('button', { type: 'button', class: 'toast-close', 'aria-label': 'Sulje ilmoitus', onclick: () => { toast.style.display = 'none'; } }, '✕'));
+  toast.style.display = err ? 'flex' : 'block';
+  if (!err) toastTimer = setTimeout(() => { toast.style.display = 'none'; }, 3500);
 }
 </script>
 

@@ -3,10 +3,10 @@
 # Ei koske oikeaan kantaan: Supabase-kirjasto ja auth-guard.js korvataan testissä.
 # Kiinteä data (value_lines_fixture.json) on tuotettu oikealla SQL-funktiolla: tests/kanta/test_v5.mjs --write-fixture
 # Excel-tiedosto tarkistetaan openpyxl:llä (pip install openpyxl).
-import sys, pathlib, json, re, zipfile, io, csv, datetime, copy
+import os, sys, pathlib, json, re, zipfile, io, csv, datetime, copy
 from playwright.sync_api import sync_playwright
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parents[1] / 'orders'
+ROOT = pathlib.Path(os.environ.get('ORDERS_ROOT') or HERE.parents[1] / 'orders')  # ORDERS_ROOT=<vanha orders-kansio> = negatiivinen kontrolli
 OUT = HERE / 'out'; OUT.mkdir(exist_ok=True)
 MOCK = (HERE / 'mock-supabase.js').read_text(encoding='utf-8')
 FIXTURE = json.loads((HERE / 'value_lines_fixture.json').read_text(encoding='utf-8'))
@@ -32,7 +32,7 @@ def wait_ready(pg):
     pg.wait_for_function("!document.getElementById('root').textContent.startsWith('Lasketaan')", timeout=5000)
     pg.wait_for_timeout(100)
 
-def new_page(b, width=1280, query='', fixture=None, byday=None, fail=None):
+def new_page(b, width=1280, query='', fixture=None, byday=None, fail=None, tables=None):
     ctx = b.new_context(viewport={'width': width, 'height': 900}, accept_downloads=True)
     pg = ctx.new_page()
     pg.route('**/*', route)
@@ -42,6 +42,7 @@ def new_page(b, width=1280, query='', fixture=None, byday=None, fail=None):
     init = 'window.__FIXTURE=%s;' % json.dumps(FIXTURE if fixture is None else fixture)
     if byday: init += 'window.__BYDAY=%s;' % json.dumps(byday)
     if fail: init += 'window.__PREFAIL=%s;' % json.dumps(fail)
+    if tables: init += 'window.__TABLES=%s;' % json.dumps(tables)
     pg.add_init_script(init)
     pg.goto('http://t.local/orders/print_varastoarvo.html' + query)
     wait_ready(pg)
@@ -207,6 +208,50 @@ with sync_playwright() as p:
     check('Mobiili: työkalupalkki mahtuu ruutuun', tb[0] >= 0 and tb[1] <= 390, tb)
     pg.screenshot(path=str(OUT / 'mobiili.png'), full_page=True)
     pg.context.close()
+    # ── 4. Tarkistuslista lukitusikkunassa (29.12.2026) ───────────────────
+    def checklist():
+        def items(n): return [{'id': 'i%d' % i, 'name': 'Laskematon %d' % i, 'kind': 'piece', 'product_id': None, 'active': True} for i in range(n)]
+        base = items(7) + [{'id': 'h', 'name': 'Piilotettu tuote', 'kind': 'piece', 'product_id': 'ph', 'active': True},
+            {'id': 'z', 'name': 'Nollarivillinen', 'kind': 'piece', 'product_id': None, 'active': True},
+            {'id': 'o', 'name': 'Poistettu', 'kind': 'piece', 'product_id': None, 'active': False},
+            {'id': 'n', 'name': '100x200', 'kind': 'lot_length', 'product_id': None, 'active': True}]
+        t = {'stock_items': base, 'stock_balances': [{'item_id': 'z'}], 'products': [{'id': 'ph', 'code': '1', 'status': 'hidden'}], 'stock_lots': []}
+        fx = copy.deepcopy(FIXTURE)
+        for x in fx:
+            if x['item_name'] == 'Rullasalpa': x.update(code='5101', item_name='Tiivistenauha', unit='jm', basis='jm', qty=11, amount=11, unit_price=0.19, value=2.09)
+        def box(pg): return norm(pg.inner_text('#lockChecks'))
+        pg, errs = new_page(b, fixture=fx, tables=t, query='?pvm=' + YDAY)
+        first = norm(pg.evaluate("(() => { document.getElementById('btnLock').click(); return document.getElementById('lockChecks').innerText; })()"))
+        check('Lista: ikkuna heti, "Tarkistetaan…"', 'Tarkista ennen lukitusta' in first and 'Tarkistetaan…' in first, first)
+        check('Lista: fokus Peruuta', pg.evaluate("document.activeElement.id") == 'lockCancel')
+        pg.wait_for_timeout(300); m = box(pg)
+        check('Lista: hinta puuttuu 4, aiempi teksti ja esimerkit', 'Hinta puuttuu 4 nimikkeeltä' in m and 'Täydennä hinnat ensin' in m and '5004 Kiukaan' in m, m)
+        check('Lista: määrä kirjaamatta 7, 5 esimerkkiä + ja 2 muuta', 'Määrä kirjaamatta 7' in m and 'ja 2 muuta' in m and 'Laskematon 4' in m and 'Laskematon 5' not in m and not any(x in m for x in ['Piilotettu tuote', 'Nollarivillinen', 'Poistettu']), m)
+        check('Lista: nippuvaroitus', 'Yhtään nippua ei ole kirjattu. Puutavara puuttuu arvosta.' in m, m)
+        check('Lista: pieni arvo', 'Tarkista yksikkö: 5101 Tiivistenauha, 11 jm = 2,09 €' in m, m)
+        check('Lista: suurimmat rivit 5, suurin ensin', 'Suurimmat rivit\n100x200 468,00 €' in m and len(m.split('Suurimmat rivit')[1].strip().split('\n')) == 5, m)
+        check('Lista: olemassa olevat ehdot ennallaan (rasti)', pg.is_disabled('#lockGo'))
+        pg.screenshot(path=str(OUT / 'tarkistuslista.png'))
+        n0 = len(log(pg)); pg.check('#lockOk'); check('Lista ei estä lukitusta', not pg.is_disabled('#lockGo'))
+        pg.click('#lockGo'); pg.wait_for_url(re.compile('lukitus='), timeout=5000)
+        check('Lista: ei sivuvirheitä', not errs, errs); pg.context.close()
+        t2 = {'stock_items': base[-1:], 'stock_balances': [], 'products': [], 'stock_lots': [{'id': 'l1', 'deleted_at': None}, {'id': 'l2', 'deleted_at': '2026-01-01'}]}
+        pg, errs = new_page(b, tables=t2); pg.click('#btnLock'); pg.wait_for_timeout(300); m = box(pg)
+        check('Lista: ✓-rivit (nippu, määrät); poistettu nippu ei mukana', '✓ 1 nippu kirjattu.' in m and '✓ Kaikkien nimikkeiden määrä on kirjattu.' in m and '✓ Ei epäilyttävän pieniä arvoja.' in m, m)
+        check('Lista: tämän päivän varoitus ennallaan', 'Lukitset tämän päivän' in text(pg, '#modalBox')); pg.context.close()
+        pg, errs = new_page(b, fail={'stock_balances': True}, query='?pvm=' + YDAY); pg.click('#btnLock'); pg.wait_for_timeout(300)
+        check('Lista: haku epäonnistuu → viesti', 'Tarkistusta ei voitu tehdä kokonaan' in box(pg) and 'määrä on kirjattu' not in box(pg), box(pg))
+        pg.check('#lockOk'); pg.click('#lockGo'); pg.wait_for_url(re.compile('lukitus='), timeout=5000)
+        check('Lista: haku epäonnistuu → lukitus toimii', 'lukitus=' in pg.url and not errs, errs); pg.context.close()
+        pg, errs = new_page(b, width=390, fixture=fx, tables=t); pg.click('#btnLock'); pg.wait_for_timeout(300)
+        pg.screenshot(path=str(OUT / 'm_tarkistuslista.png'))
+        check('Lista mobiili: ei vaakavieritystä', pg.evaluate("(() => { const x = document.getElementById('modalBox'); return x.scrollWidth <= x.clientWidth + 1 && x.getBoundingClientRect().right <= 390; })()"))
+        pg.locator('#lockGo').scroll_into_view_if_needed(); r = pg.locator('#lockGo').bounding_box()
+        check('Lista mobiili: napit saavutettavissa vierittämällä', r and r['y'] >= 0 and r['y'] + r['height'] <= 900, r)
+        pg.screenshot(path=str(OUT / 'm_tarkistuslista_napit.png')); pg.context.close()
+    try: checklist()
+    except Exception as ex: check('Tarkistuslistan testit loppuun asti', False, str(ex)[:500])
+
     vs = (ROOT / 'varasto.html').read_text(encoding='utf-8')
     hdr = vs[vs.index('<div class="header-right">'):vs.index('</header>')]
     check('varasto.html: linkki raporttiin yläpalkissa (näkyy kaikilla välilehdillä), ei tuplana', vs.count('href="print_varastoarvo.html"') == 1 and 'print_varastoarvo.html' in hdr, hdr)

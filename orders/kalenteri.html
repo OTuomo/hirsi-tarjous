@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-28 12:01 — valikko nav.js:stä -->
+<!-- Claude-versio: 2026-12-29 19:30 — opastus: virheet suomeksi -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -1989,11 +1989,11 @@ async function toggleTodoDoneFromModal() {
   btn.disabled = true;
   try {
     // .select() palauttaa päivitetyn rivin; tyhjä vastaus = päivitys ei osunut mihinkään (esim. ei oikeutta)
-    const { data, error } = await db.from('todos')
+    const { data, error, status } = await db.from('todos')
       .update({ is_done: done, done_at: done ? new Date().toISOString() : null })
       .eq('id', t.id)
       .select();
-    if (error) { showToast('Virhe: ' + error.message, 'error'); return; }
+    if (error) { showToast(virheTeksti(error, 'Tehtävän tallennus', status), 'error'); return; }
     if (!data || data.length === 0) { showToast('Päivitys ei onnistunut — tehtävää ei voitu muuttaa', 'error'); return; }
 
     t.is_done = done;
@@ -2004,8 +2004,7 @@ async function toggleTodoDoneFromModal() {
     else renderCalendar();
     showToast(done ? 'Merkitty tehdyksi' : 'Palautettu tekemättömäksi', 'success');
   } catch (e) {
-    console.error('toggleTodoDoneFromModal:', e);
-    showToast('Tallennus epäonnistui', 'error');
+    showToast(virheTeksti(e, 'Tehtävän tallennus'), 'error');
   } finally {
     todoDoneSaving = false;
     btn.disabled = false;
@@ -2095,8 +2094,8 @@ async function saveAddTodo() {
       user_id: uid,
       is_done: false
     };
-    const { data, error } = await db.from('todos').insert([payload]).select();
-    if (error) { showToast('Virhe: ' + error.message, 'error'); return; }
+    const { data, error, status } = await db.from('todos').insert([payload]).select();
+    if (error) { showToast(virheTeksti(error, 'Tehtävän tallennus', status), 'error'); return; }
 
     if (data && data[0]) todos.unshift(data[0]);
     else await loadData(); // varalta: jos insert ei palauttanut riviä, haetaan tiedot uudelleen
@@ -2105,8 +2104,7 @@ async function saveAddTodo() {
     refreshCalendarForDate(dueDate);
     showToast('Tehtävä lisätty', 'success');
   } catch (e) {
-    console.error('saveAddTodo:', e);
-    showToast('Tallennus epäonnistui', 'error');
+    showToast(virheTeksti(e, 'Tehtävän tallennus'), 'error');
   } finally {
     addTodoSaving = false;
     saveBtn.disabled = false;
@@ -2165,6 +2163,17 @@ function refreshCalendarForDate(dateStr) {
   });
   document.getElementById('atDate').addEventListener('input', updateAddTodoHint);
 })();
+
+// Virheet suomeksi (29.12.2026): tekninen virhe konsoliin, käyttäjälle selkokielinen ohje. mika = "Tallennus", "Poisto"…
+function virheTeksti(err, mika, status) {
+  console.error(mika + ':', err);
+  const e = err || {}, s = [e.code, e.message, e.details].join(' ');
+  if (navigator.onLine === false || /failed to fetch|networkerror|network request failed|load failed|fetch failed/i.test(s))
+    return 'Verkkoyhteys ei toimi. Tarkista yhteys ja yritä uudelleen.';
+  if (e.code === '42501' || e.code === 'PGRST301' || status === 401 || status === 403 || /\bJWT\b|row-level security|permission denied/i.test(s))
+    return 'Ei oikeutta. Kirjaudu ulos ja sisään ja yritä uudelleen.';
+  return mika + ' epäonnistui. Yritä uudelleen.';
+}
 
 // ── Toast ──────────────────────────────────────────────
 let toastTimer;

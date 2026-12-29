@@ -50,6 +50,9 @@ def wait_w(pg, n, ms=4500):
         if len(W(pg)) >= n: return True
         pg.wait_for_timeout(50)
     return False
+def kuitti(pg):   # 29.12.2026: testiaineistossa on hinnaton rivi → myymala kysyy ensin, vastataan "Tulosta silti"
+    pg.click('#printQuoteBtn'); pg.wait_for_timeout(100)
+    if pg.locator('.modal-overlay.open >> text=Tulosta silti').count(): pg.click('.modal-overlay.open >> text=Tulosta silti')
 def type_ref(pg, txt):   # nopeat näppäilyt Huomio-kenttään (oninput=autoSave)
     pg.evaluate("t => { const i = document.getElementById('quoteRef'); for (const c of t) { i.value += c; i.dispatchEvent(new Event('input', {bubbles: true})); } }", txt)
 
@@ -85,13 +88,13 @@ with sync_playwright() as p:
     run('single-flight', t_single_flight)
 
     def t_print():
-        pg = new(MY()); type_ref(pg, 'tuore'); pg.click('#printQuoteBtn'); pg.wait_for_timeout(700)
+        pg = new(MY()); type_ref(pg, 'tuore'); kuitti(pg); pg.wait_for_timeout(700)
         o = pg.evaluate('window.__opens')
         check('kuitti: ikkuna auki heti, tallennus, sitten ohjaus', o and o[0] == {'via': 'open', 'url': ''} and o[-1] == {'via': 'loc', 'url': 'print_quote.html?id=q1&prices=1&tpl=0'}, o)
         check('kuitti: alle 2 s vanha muutos tallentui ennen tulostusta', W(pg) and W(pg)[-1]['b']['notes'].endswith('tuore') and pg.mock.db['quotes'][0]['notes'].endswith('tuore'), [x['b'].get('notes') for x in W(pg)])
         n0 = len(W(pg)); pg.wait_for_timeout(2500)
         check('kuitti: debounce peruttu (ei ylimääräistä tallennusta perään)', len(W(pg)) == n0, len(W(pg)) - n0)
-        pg.evaluate('window.__opens = []'); pg.mock.fail = (500, {'message': 'x'}); pg.click('#printQuoteBtn'); pg.wait_for_timeout(700)
+        pg.evaluate('window.__opens = []'); pg.mock.fail = (500, {'message': 'x'}); kuitti(pg); pg.wait_for_timeout(700)
         o = pg.evaluate('window.__opens')
         check('kuitti, tallennus epäonnistuu: ikkuna suljetaan, ei tulostusta', {'via': 'close'} in o and not any(x['via'] == 'loc' for x in o), o)
         check('kuitti, tallennus epäonnistuu: alert', pg.dlg and pg.dlg[-1] == ('alert', 'Ei tulostettu, koska tallennus epäonnistui.'), pg.dlg)

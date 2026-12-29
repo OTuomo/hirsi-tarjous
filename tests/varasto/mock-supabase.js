@@ -41,7 +41,12 @@
   const err = (code, message) => ({ data: null, error: { code, message } });
   function exec(st) {
     window.__LOG.push({ table: st.table, op: st.op, payload: st.payload ? JSON.parse(JSON.stringify(st.payload)) : null });
-    const T = DB[st.table]; if (!T) return err('42P01', 'no table ' + st.table);
+    // __FAIL['taulu.op'] = 'error' (virhe) | 'empty' (RLS: hiljainen tyhjä vastaus)
+    const fm = (window.__FAIL || {})[st.table + '.' + st.op];
+    if (fm) return fm === 'empty' ? { data: [], error: null } : err('42501', 'permission denied');
+    // stock_balances: saldorivit + erikseen annetut nollarivit (__DB.stock_zero)
+    const T = st.table === 'stock_balances' ? DB.stock_balance_lines.concat(DB.stock_zero || []) : DB[st.table];
+    if (!T) return err('42P01', 'no table ' + st.table);
     if (st.op === 'select') { let d = T.filter((r) => st.f.every((f) => f(r))).map((r) => Object.assign({}, r)); if (st.lim) d = d.slice(0, st.lim); return { data: d, error: null }; }
     if (st.op === 'insert') { const rows = st.payload.map((r) => Object.assign({ id: uuid(), created_at: new Date().toISOString() }, st.table === 'stock_locations' ? { active: true } : null, r)); T.push(...rows); return { data: st.sel ? rows : null, error: null }; }
     if (st.op === 'update' && st.table === 'stock_items') { // migraatio v6: linkitetyn nimi tulee hinnastosta
@@ -56,6 +61,7 @@
       if ('name' in st.payload && T.some((x) => !rows.includes(x) && key(x.name) === key(st.payload.name))) return err('23505', 'duplicate key value violates unique constraint "stock_locations_name_uq"');
       rows.forEach((r) => Object.assign(r, st.payload)); return { data: st.sel ? rows.map((r) => Object.assign({}, r)) : null, error: null };
     }
+    if (st.op === 'update' && st.table === 'products') { const rows = T.filter((r) => st.f.every((f) => f(r))); rows.forEach((r) => Object.assign(r, st.payload)); return { data: st.sel ? rows.map((r) => Object.assign({}, r)) : null, error: null }; }
     return err('42501', 'mock: ei tuettu');
   }
   function from(table) {
@@ -75,6 +81,7 @@
   async function rpc(name, args) {
     window.__LOG.push({ rpc: name, args: JSON.parse(JSON.stringify(args || {})) });
     await new Promise((r) => setTimeout(r, 10));
+    if (name === 'stock_count' && window.__APPLY && args.p_counted_qty > 0) DB.stock_balance_lines.push({ item_id: args.p_item_id, lot_id: null, length_mm: args.p_length_mm || null, location_id: args.p_location_id, qty: args.p_counted_qty }); // saldo näkyviin
     if (name === 'stock_count') return { data: { before: 3, counted: args.p_counted_qty, diff: args.p_counted_qty - 3, day: args.p_happened_on }, error: null };
     if (name === 'stock_item_for_product') return { data: (DB.stock_items.find((i) => i.product_id === args.p_product_id) || {}).id, error: null };
     if (name === 'stock_create_item') { // migraatio v7: p_kate_percent; __NO_V7 = kanta ennen migraatiota (PostgREST ei löydä funktiota)
@@ -87,5 +94,6 @@
     }
     return err('42883', 'no function ' + name);
   }
+  if (window.__SEED) window.__SEED(DB); // testin omat lisärivit
   window.supabase = { createClient: () => ({ from, rpc, auth: { signOut: async () => ({}), getSession: async () => ({ data: { session: {} } }) } }) };
 })();

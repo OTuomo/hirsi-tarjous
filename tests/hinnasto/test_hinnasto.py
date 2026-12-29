@@ -41,6 +41,9 @@ def open_edit(pg, key):
 def sec(pg): return pg.inner_text('#stockSection') if pg.is_visible('#stockSection') else None
 def log(pg): return pg.evaluate('window.__LOG')
 def toast(pg): return pg.inner_text('#toast')
+def ask(pg, label):  # kate puuttuu -kysymys (29.12.2026)
+    b = pg.locator('.ask-backdrop button', has_text=label)
+    if b.count(): pg.wait_for_timeout(350); b.click()
 
 with sync_playwright() as p:
     b = p.chromium.launch()
@@ -162,9 +165,9 @@ with sync_playwright() as p:
     check('Uusi tuote: "Tallenna ensin"', 'Tallenna tuote ensin' in (sec(pg) or ''))
     pg.fill('#fName', 'Testisarana'); pg.fill('#fOstohinta', '2'); pg.fill('#fBarcode', '12ab'); pg.click('#saveBtn'); pg.wait_for_timeout(100)
     check('EAN kirjaimilla → virhe', 'EAN-koodissa' in toast(pg), toast(pg))
-    pg.fill('#fBarcode', '6412345678901'); pg.click('#saveBtn'); pg.wait_for_timeout(200)
+    pg.fill('#fBarcode', '6412345678901'); pg.click('#saveBtn'); ask(pg, 'Tallenna ilman katetta'); pg.wait_for_timeout(200)
     check('EAN tupla → nimeää toisen tuotteen', 'Rullasalpa' in toast(pg), toast(pg))
-    pg.fill('#fBarcode', ' 6412345678902 '); pg.fill('#fSupplierCode', '  SAR  99 '); n0 = len(log(pg)); pg.click('#saveBtn'); pg.wait_for_timeout(300)
+    pg.fill('#fBarcode', ' 6412345678902 '); pg.fill('#fSupplierCode', '  SAR  99 '); n0 = len(log(pg)); pg.click('#saveBtn'); ask(pg, 'Tallenna ilman katetta'); pg.wait_for_timeout(300)
     ins = [x for x in log(pg)[n0:] if x.get('table') == 'products' and x['op'] == 'insert']
     pl = ins[0]['payload'][0] if ins else {}
     check('Tallennus: barcode, supplier_code siistitty, ei varasto_maara', pl.get('barcode') == '6412345678902' and pl.get('supplier_code') == 'SAR 99' and 'varasto_maara' not in pl, pl)
@@ -226,7 +229,7 @@ with sync_playwright() as p:
     check('Kannassa uusi nimi, ei virhettä', prod6('5017')['name'] == 'Palosuojalevy 480x980mm Warma Steel' and 'Virhe' not in toast(pg6) and 'null' not in toast(pg6), toast(pg6))
     open_edit(pg6, 'pala'); pg6.select_option('#fActive', 'active'); n0 = len(log(pg6)); pg6.click('#saveBtn'); pg6.wait_for_timeout(200)
     check('Aktiiviseksi ilman hintaa → selkokielinen ilmoitus, ei lähetetä', 'Anna ostohinta' in toast(pg6) and 'Varastotuote' in toast(pg6) and not ups(n0), toast(pg6))
-    pg6.fill('#fOstohinta', '12,5'.replace(',', '.')); n0 = len(log(pg6)); pg6.click('#saveBtn'); pg6.wait_for_timeout(300)
+    pg6.fill('#fOstohinta', '12,5'.replace(',', '.')); n0 = len(log(pg6)); pg6.click('#saveBtn'); ask(pg6, 'Tallenna ilman katetta'); pg6.wait_for_timeout(300)
     u = ups(n0)
     check('Ostohinnalla aktiiviseksi: hinta lasketaan (12.5) ja ostohinta tallentuu', u and abs(u[0]['payload']['price'] - 12.5) < 1e-9 and u[0]['payload']['ostohinta'] == 12.5 and u[0]['payload']['status'] == 'active', u)
     pg6.click('#newBtn'); pg6.select_option('#fCategory', 'Pienrauta'); pg6.fill('#fName', 'Hinnaton aktiivinen'); n0 = len(log(pg6)); pg6.click('#saveBtn'); pg6.wait_for_timeout(200)
@@ -239,7 +242,7 @@ with sync_playwright() as p:
     open_edit(pg6, 'vasta'); pg6.click('#saveBtn'); pg6.wait_for_timeout(200)
     check('Kannan pakollinen-virhe suomeksi', toast(pg6).startswith('Pakollinen tieto puuttuu: yksikkö'), toast(pg6))
     pg6.evaluate("__FAILERR.products = { code: 'XX000', message: 'jokin muu' }"); pg6.click('#saveBtn'); pg6.wait_for_timeout(200)
-    check('Tuntematon kantavirhe näytetään kuten ennen', toast(pg6) == 'Virhe tallennuksessa: jokin muu', toast(pg6))
+    check('Tuntematon kantavirhe: suomenkielinen ohje, ei teknistä tekstiä', 'Tallennus epäonnistui' in toast(pg6) and 'jokin muu' not in toast(pg6), toast(pg6))
     pg6.evaluate("__FAILERR = {}"); pg6.click('#cancelBtn')
     # CSV: hinnattomat rivit estävät tuonnin selkeällä viestillä
     pg6.click('#csvBtn')

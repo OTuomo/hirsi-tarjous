@@ -207,7 +207,7 @@ with sync_playwright() as p:
         q.fill('#nnCost', '10'); q.fill('#nnKate', '12,5'); save(q); a = calls(q)
         check('Kate: 12,5 % lähtee murtolukuna 0.125', len(a) == 1 and a[0].get('p_kate_percent') == 0.125 and a[0]['p_unit_cost'] == 10, a)
         q.evaluate('closeModal()')
-        form(q, 'Ruuvi B', cost='10'); save(q); a = calls(q)
+        form(q, 'Ruuvi B', cost='10'); save(q); q.get_by_role('button', name='Luo ilman katetta').click(); q.wait_for_timeout(400); a = calls(q)  # 29.12.: puuttuva kate kysytään
         check('Kate: tyhjää katetta ei lähetetä, nimike syntyy silti', len(a) == 2 and 'p_kate_percent' not in a[1], a)
         q.evaluate('closeModal()')
         form(q, 'Ruuvi C', cost='10', kate='0'); check('Kate: 0 % → myyntihinta = ostohinta', 'Myyntihinta 10,00 €' in info(q), info(q))
@@ -224,7 +224,7 @@ with sync_playwright() as p:
         check('Kate: nipulle ei lähetetä katetta', len(a) == 4 and 'p_kate_percent' not in a[3], a); q.evaluate('closeModal()')
         q.evaluate('window.__NO_V7 = true'); form(q, 'Ruuvi E', cost='10', kate='20'); save(q)
         check('Kate: ennen migraatiota selkeä viesti', 'Katetta ei voi vielä tallentaa' in q.inner_text('.dialog'), q.inner_text('.dialog')[-300:])
-        q.fill('#nnKate', ''); save(q); check('Kate: ennen migraatiota ilman katetta toimii', q.evaluate("__DB.stock_items.some(i => i.name === 'Ruuvi E')")); q.evaluate('closeModal()')
+        q.fill('#nnKate', ''); save(q); q.get_by_role('button', name='Luo ilman katetta').click(); q.wait_for_timeout(400); check('Kate: ennen migraatiota ilman katetta toimii', q.evaluate("__DB.stock_items.some(i => i.name === 'Ruuvi E')")); q.evaluate('closeModal()')
         check('Kate: ei JS-virheitä', not e, e)
         form(q, 'Kuvakaappaus', cost='10', kate='15'); q.screenshot(path=str(OUT / 'kate.png'))
         m, e = new(390); form(m, 'Kuvakaappaus', cost='10', kate='15'); m.locator('#nnPrice').scroll_into_view_if_needed(); m.screenshot(path=str(OUT / 'm_kate.png'))

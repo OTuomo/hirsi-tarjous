@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-28 12:01 — valikko nav.js:stä -->
+<!-- Claude-versio: 2026-12-29 19:30 — opastus: virheet suomeksi -->
 <html lang="fi">
 <head>
   <meta charset="UTF-8">
@@ -329,7 +329,7 @@ function makeIcon(tila) {
 // ── DATA ──
 async function loadSpots() {
   const { data, error } = await sb.from('forest_spots').select('*, forest_spot_items(*)').order('created_at', { ascending: false });
-  if (error) { console.error(error); document.getElementById('list').innerHTML = '<div class="empty-state">Virhe ladattaessa</div>'; return; }
+  if (error) { document.getElementById('list').innerHTML = '<div class="empty-state">' + esc(virheTeksti(error, 'Puukasojen lataus')) + '</div>'; return; }
   spots = data || [];
   renderList(); renderMarkers(); updateCount();
 }
@@ -510,7 +510,7 @@ function getGPS() {
   btn.textContent = '⏳ Haetaan…';
   navigator.geolocation.getCurrentPosition(
     pos => { setCoords(pos.coords.latitude, pos.coords.longitude); btn.textContent = '📍 Käytä nykyistä sijaintia'; },
-    err => { btn.textContent = '📍 Käytä nykyistä sijaintia'; alert('GPS ei saatavilla: ' + err.message); },
+    err => { btn.textContent = '📍 Käytä nykyistä sijaintia'; alert(gpsVirhe(err)); },
     { enableHighAccuracy: true, timeout: 10000 }
   );
 }
@@ -538,11 +538,11 @@ async function saveSpot() {
 
   let spotId = editingId;
   if (editingId) {
-    const { error } = await sb.from('forest_spots').update(payload).eq('id', editingId);
-    if (error) { alert('Tallennus epäonnistui: ' + error.message); return; }
+    const { error, status } = await sb.from('forest_spots').update(payload).eq('id', editingId);
+    if (error) { alert(virheTeksti(error, 'Puukasan tallennus', status)); return; }
   } else {
-    const { data, error } = await sb.from('forest_spots').insert(payload).select().single();
-    if (error) { alert('Tallennus epäonnistui: ' + error.message); return; }
+    const { data, error, status } = await sb.from('forest_spots').insert(payload).select().single();
+    if (error) { alert(virheTeksti(error, 'Puukasan tallennus', status)); return; }
     spotId = data.id;
   }
 
@@ -556,7 +556,8 @@ async function saveSpot() {
   }));
   if (newItems.length) {
     const { error } = await sb.from('forest_spot_items').insert(newItems);
-    if (error) { alert('Puulajien tallennus epäonnistui: ' + error.message); return; }
+    // Itse kasa on jo tallessa: ei neuvota tallentamaan uudelleen (uudesta kasasta tulisi kaksi).
+    if (error) { console.error('Puulajien tallennus:', error); alert('Puulajien tallennus epäonnistui, mutta itse puukasa tallentui. Lataa sivu uudelleen ja lisää puulajit kasan Muokkaa-napista.'); return; }
   }
 
   closeModal();
@@ -566,12 +567,29 @@ async function saveSpot() {
 async function deleteSpot() {
   if (!editingId || !confirm('Poistetaanko tämä puukasa?')) return;
   await sb.from('forest_spot_items').delete().eq('spot_id', editingId);
-  const { error } = await sb.from('forest_spots').delete().eq('id', editingId);
-  if (error) { alert('Poisto epäonnistui: ' + error.message); return; }
+  const { error, status } = await sb.from('forest_spots').delete().eq('id', editingId);
+  if (error) { alert(virheTeksti(error, 'Puukasan poisto', status)); return; }
   closeModal(); await loadSpots();
 }
 
 // ── APUFUNKTIOT ──
+// Virheet suomeksi (29.12.2026): tekninen virhe konsoliin, käyttäjälle selkokielinen ohje. mika = "Tallennus", "Poisto"…
+function virheTeksti(err, mika, status) {
+  console.error(mika + ':', err);
+  const e = err || {}, s = [e.code, e.message, e.details].join(' ');
+  if (navigator.onLine === false || /failed to fetch|networkerror|network request failed|load failed|fetch failed/i.test(s))
+    return 'Verkkoyhteys ei toimi. Tarkista yhteys ja yritä uudelleen.';
+  if (e.code === '42501' || e.code === 'PGRST301' || status === 401 || status === 403 || /\bJWT\b|row-level security|permission denied/i.test(s))
+    return 'Ei oikeutta. Kirjaudu ulos ja sisään ja yritä uudelleen.';
+  return mika + ' epäonnistui. Yritä uudelleen.';
+}
+// GPS-virhe suomeksi ja syy (29.12.2026). code 1 = lupa estetty, muut = sijaintia ei saada.
+function gpsVirhe(err) {
+  console.error('GPS:', err);
+  return err && err.code === 1
+    ? 'Sijaintilupa on estetty. Salli sijainti selaimen asetuksista tai klikkaa paikka kartalta.'
+    : 'Sijaintia ei saada. Yritä uudelleen avoimemmalla paikalla tai klikkaa paikka kartalta.';
+}
 function toggleSidebar() { document.getElementById('sidebar').classList.toggle('show'); }
 function closeSidebar() { document.getElementById('sidebar').classList.remove('show'); }
 function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }

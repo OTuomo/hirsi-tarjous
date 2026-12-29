@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-28 12:01 — valikko nav.js:stä -->
+<!-- Claude-versio: 2026-12-29 19:30 — opastus: kopiointikysymyksessä kolme nappia -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -274,6 +274,15 @@
   .btn-warn:hover { background: #f0b030; }
   .btn-sm { padding: 5px 10px; font-size: 11px; }
   .row { display: flex; gap: 8px; align-items: center; }
+  /* Hintavalintamodaali (29.12.2026) */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 1200; align-items: center; justify-content: center; }
+  .modal-overlay.open { display: flex; }
+  .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 24px; width: 460px; max-width: 96vw; max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  .modal h2 { font-size: 15px; font-weight: 600; color: var(--accent); font-family: 'IBM Plex Mono', monospace; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+  .modal .btn { line-height: 1.4; }
+  .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text-dim); }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
 
   /* TILAUSHISTORIA */
   .order-row {
@@ -957,11 +966,53 @@ function avaaTilaus(orderId) {
   window.open(`tarjous.html?id=${orderId}`, '_blank');
 }
 
+// Kopioinnin hintavalinta (29.12.2026) — sama malli kuin tarjous.html:n askKeepPrices. Ennen tässä oli
+// confirm(), jossa "Peruuta" haki uudet hinnat. Palauttaa 'keep' | 'fresh' | null (null = ei tehdä mitään).
+function askKeepPrices(opts) {
+  return new Promise(resolve => {
+    const ov = document.createElement('div');
+    ov.className = 'modal-overlay open';
+    ov.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="askTitle">
+        <h2 id="askTitle">${opts.title}</h2>
+        <button type="button" class="btn btn-primary" data-choice="keep" style="text-align:left;white-space:normal;padding:10px 14px;">
+          <div>${opts.keepLabel}</div>
+          <div style="font-size:11px;font-weight:400;opacity:0.9;margin-top:3px;letter-spacing:0;">${opts.keepHint}</div>
+        </button>
+        <button type="button" class="btn btn-ghost" data-choice="fresh" style="text-align:left;white-space:normal;padding:10px 14px;">
+          <div>${opts.freshLabel}</div>
+          <div style="font-size:11px;font-weight:400;margin-top:3px;letter-spacing:0;">${opts.freshHint}</div>
+        </button>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost btn-sm" data-choice="">Peruuta</button>
+        </div>
+      </div>`;
+    const onKey = e => { if (e.key === 'Escape') done(null); };
+    const done = v => { document.removeEventListener('keydown', onKey); ov.remove(); resolve(v); };
+    ov.addEventListener('click', e => {
+      e.stopPropagation();
+      if (e.target === ov) return done(null);
+      const b = e.target.closest('[data-choice]');
+      if (b) done(b.dataset.choice || null);
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(ov);
+    ov.querySelector('[data-choice="keep"]').focus();
+  });
+}
+
 // Sama vahvistuskysymys kuin tarjous.html:n omassa "⧉ Kopioi tarjous" -napissa (copyQuote()),
 // jotta käyttäytyminen on identtinen riippumatta mistä kopiointi käynnistetään.
-function kopioi(orderId, keepCustomer) {
-  const keepPrices = confirm('Kopioidaanko hinnat sellaisenaan?\n\nOK = Säilytä vanhat hinnat\nPeruuta = Hae uudet hinnat hinnastosta');
-  let url = `tarjous.html?copy=${orderId}&keepPrices=${keepPrices ? '1' : '0'}`;
+async function kopioi(orderId, keepCustomer) {
+  const choice = await askKeepPrices({
+    title: 'Kopioidaanko hinnat ja alennukset?',
+    keepLabel: 'Säilytä hinnat ja alennukset',
+    keepHint: 'Rivien hinnat, rivikohtaiset alennukset, alennus-%, pyöristys ja lisäalennus kopioituvat sellaisenaan.',
+    freshLabel: 'Hae uudet hinnat hinnastosta',
+    freshHint: 'Hinnat haetaan hinnastosta. Rivikohtaiset alennukset, alennus-%, pyöristys ja lisäalennus nollataan.'
+  });
+  if (!choice) return; // Peruuta = ei kopioida
+  let url = `tarjous.html?copy=${orderId}&keepPrices=${choice === 'keep' ? '1' : '0'}`;
   if (keepCustomer && activeCustomer) {
     url += `&customer=${activeCustomer.id}&name=${encodeURIComponent(activeCustomer.name)}`;
   }
