@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 20:00 — latausvirhe näkyy -->
+<!-- Claude-versio: 2026-12-29 20:30 — myymäläostos aukeaa myymälään -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -472,7 +472,7 @@
   </div>
 
 </div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script src="auth-guard.js"></script>
 <script>
 const SUPABASE_URL = 'https://iofjnoxvksbaqorqaydh.supabase.co';
@@ -926,8 +926,11 @@ function toggleMenu(id, e) {
   }
 }
 
+// 29.12.2026: myymälän ostos aukeaa myymälään. Vain Valmis-tilassa: myymala.html tallentaa aina tilan COMPLETED,
+// joten arkistoitu ostos palaisi sieltä avattaessa Valmis-listalle → se aukeaa yhä tarjous.html:ään.
+const ostosSivu = (q) => (q && q.sale_type === 'myymala' && q.status === 'COMPLETED' ? 'myymala.html' : 'tarjous.html');
 function avaaQuote(id) {
-  location.href = 'tarjous.html?id=' + id;
+  location.href = ostosSivu(allQuotes.find(x => String(x.id) === String(id))) + '?id=' + id;
 }
 
 function kopioi(id) {

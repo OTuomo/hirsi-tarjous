@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 20:00 — puhelimella voi valita tuotteen hinnastosta, yläpalkki ei leveennä sivua -->
+<!-- Claude-versio: 2026-12-29 20:30 — päivä paikallisena -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -242,7 +242,7 @@
   .scroll-nav-btn:hover { background: var(--input-bg, #333028); border-color: var(--accent); transform: translateY(-2px); }
   @media print { .scroll-nav { display: none !important; } }
 </style>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script src="auth-guard.js"></script>
 </head>
 <body>
@@ -650,9 +650,11 @@ function tplGrossRound(step) {
 // =============================================
 // INIT
 // =============================================
+// Paikallinen päivä (29.12.2026). toISOString() on UTC: keskiyön ja aamukahden (kesällä aamukolmen) välillä päivä oli eilinen.
+function pvm(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 window.addEventListener('DOMContentLoaded', async () => {
   const today = new Date();
-  document.getElementById('quoteDate').value = today.toISOString().slice(0,10);
+  document.getElementById('quoteDate').value = pvm(today);
 
   // Odotetaan auth-guardin sessiota ennen Supabase-kutsuja
   await window._authReady;

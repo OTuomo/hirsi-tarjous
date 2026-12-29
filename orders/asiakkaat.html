@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 19:30 — opastus: kopiointikysymyksessä kolme nappia -->
+<!-- Claude-versio: 2026-12-29 20:30 — myymäläostos aukeaa myymälään -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
@@ -590,7 +590,7 @@
 
   </div><!-- /right-panel -->
 </div><!-- /main -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script src="auth-guard.js"></script>
 <script>
 const SUPABASE_URL = 'https://iofjnoxvksbaqorqaydh.supabase.co';
@@ -928,7 +928,7 @@ async function loadOrders(customerId) {
   document.getElementById('orderList').innerHTML = '<div class="empty-state" style="padding:24px;">Ladataan...</div>';
   document.getElementById('orderCount').textContent = '...';
   // deleted_at=is.null (2026-09-28, kohta 3) — poistetut tarjoukset pois asiakkaan tilaushistoriasta
-  const data = await supabaseGet('quotes', `?customer_id=eq.${customerId}&deleted_at=is.null&order=created_at.desc&select=id,created_at,quote_number,status,notes`);
+  const data = await supabaseGet('quotes', `?customer_id=eq.${customerId}&deleted_at=is.null&order=created_at.desc&select=id,created_at,quote_number,status,notes,sale_type`);
   const orders = Array.isArray(data) ? data : [];
   document.getElementById('orderCount').textContent = `${orders.length} tarjousta`;
   if (!orders.length) {
@@ -946,7 +946,7 @@ async function loadOrders(customerId) {
     COMPLETED: 'status-done', INVOICED: 'status-done', ARCHIVED: 'status-draft'
   };
   document.getElementById('orderList').innerHTML = orders.map(o => `
-    <div class="order-row" onclick="avaaTilaus('${o.id}')">
+    <div class="order-row" onclick="avaaTilaus('${o.id}', '${ostosSivu(o)}')">
       <span class="order-date">${(o.created_at || '').slice(0,10)}</span>
       <span class="order-kohde">${o.quote_number || '—'}</span>
       <span class="order-desc">${o.notes || ''}</span>
@@ -962,8 +962,11 @@ function uusiTilaus() {
   window.open(url, '_blank');
 }
 
-function avaaTilaus(orderId) {
-  window.open(`tarjous.html?id=${orderId}`, '_blank');
+// 29.12.2026: myymälän ostos aukeaa myymälään. Vain Valmis-tilassa: myymala.html tallentaa aina tilan COMPLETED,
+// joten arkistoitu ostos palaisi sieltä avattaessa Valmis-listalle → se aukeaa yhä tarjous.html:ään.
+const ostosSivu = (q) => (q && q.sale_type === 'myymala' && q.status === 'COMPLETED' ? 'myymala.html' : 'tarjous.html');
+function avaaTilaus(orderId, sivu) {
+  window.open(`${sivu || 'tarjous.html'}?id=${orderId}`, '_blank');
 }
 
 // Kopioinnin hintavalinta (29.12.2026) — sama malli kuin tarjous.html:n askKeepPrices. Ennen tässä oli

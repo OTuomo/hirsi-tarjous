@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 19:30 — opastus: virheet suomeksi -->
+<!-- Claude-versio: 2026-12-29 20:30 — erääntyminen paikallisena päivänä -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Kalenteri — Okkosen Puutuote</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script src="auth-guard.js"></script>
 <style>
   :root {
@@ -1085,6 +1085,8 @@ function buildMonthBlock(year, month) {
   return blk;
 }
 
+// Paikallinen päivä (29.12.2026). toISOString() on UTC: keskiyön ja aamukahden (kesällä aamukolmen) välillä päivä oli eilinen.
+function pvm(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function buildDayCell(date, otherMonth, today) {
   const cell = document.createElement('div');
   const dow  = date.getDay(); // 0=su, 6=la
@@ -1161,7 +1163,7 @@ function buildDayCell(date, otherMonth, today) {
   // Laskutuserien eräpäivät
   const dayInvoices = invoices.filter(i => i.due_date === dateStr);
   dayInvoices.forEach(inv => {
-    const isOverdue = inv.due_date < new Date().toISOString().slice(0,10);
+    const isOverdue = inv.due_date < pvm(new Date());
     const ev = document.createElement('a');
     ev.className = 'event event-invoice' + (isOverdue ? ' overdue' : '');
     ev.href = 'laskutus.html';

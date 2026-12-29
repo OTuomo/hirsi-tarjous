@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 20:00 — tallennusvirheet näkyvät -->
+<!-- Claude-versio: 2026-12-29 20:30 — eräpäivä paikallisena päivänä, myymäläostos aukeaa myymälään -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Laskutus — Okkosen Puutuote</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script src="auth-guard.js"></script>
 <style>
 :root {
@@ -370,6 +370,9 @@ async function init() {
   renderProjects();
 }
 
+// Paikallinen päivä (29.12.2026). toISOString() on UTC: keskiyön ja aamukahden (kesällä aamukolmen) välillä päivä oli eilinen,
+// ja eräpäivä meni päivän liian aikaiseksi, kun väliin osui kesäaikaan siirtyminen.
+function pvm(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 async function loadData() {
   // Lataa tilatut projektit. Myymälän puhtaat kassamyynnit (sale_type='myymala',
   // requires_invoice=false) rajataan pois — ne on jo maksettu kassaan eivätkä tarvitse
@@ -440,7 +443,7 @@ async function createInvoiceItems(project) {
 // ── Yhteenveto ────────────────────────────────────────
 function renderSummary() {
   let laskutettu = 0, odottaa = 0, myohassa = 0;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = pvm(new Date());
 
   projects.forEach(p => {
     const items = invoiceItems[p.id] || [];
@@ -532,6 +535,9 @@ function renderProjects() {
 }
 
 // ── Detaljit ──────────────────────────────────────────
+// 29.12.2026: myymälän ostos aukeaa myymälään. Vain Valmis-tilassa: myymala.html tallentaa aina tilan COMPLETED,
+// joten arkistoitu ostos palaisi sieltä avattaessa Valmis-listalle → se aukeaa yhä tarjous.html:ään.
+const ostosSivu = (q) => (q && q.sale_type === 'myymala' && q.status === 'COMPLETED' ? 'myymala.html' : 'tarjous.html');
 function openDetail(quoteId) {
   activeQuoteId = quoteId;
   const project = projects.find(p => p.id === quoteId);
@@ -549,7 +555,7 @@ function openDetail(quoteId) {
   document.getElementById('detailPaid').textContent    = formatEur(paid + sent);
   document.getElementById('detailPending').textContent = formatEur(odottaa);
   document.getElementById('detailTotalSum').textContent= formatEur(total);
-  document.getElementById('detailLink').href           = 'tarjous.html?id=' + quoteId;
+  document.getElementById('detailLink').href           = ostosSivu(project) + '?id=' + quoteId;
 
   const list = document.getElementById('stageList');
   list.innerHTML = '';
@@ -563,7 +569,7 @@ function openDetail(quoteId) {
 
     let sentInfoHtml = '';
     if (item.sent_date) {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = pvm(new Date());
       const isOverdue = item.due_date && item.due_date < today && item.status === 'lahetetty';
       sentInfoHtml = `<div class="sent-info">Lähetetty ${formatDate(item.sent_date)}${item.notes ? ' · ' + esc(item.notes) : ''}</div>`;
       if (item.due_date) {
@@ -628,7 +634,7 @@ document.getElementById('detailModal').addEventListener('click', e => {
 function openSentModal(itemId, e) {
   if (e) e.stopPropagation();
   activeSentItemId = itemId;
-  document.getElementById('sentDate').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('sentDate').value = pvm(new Date());
   document.getElementById('sentPaymentDays').value = 7;
   document.getElementById('sentNotes').value = '';
   updateDuePreview();
@@ -661,7 +667,7 @@ async function saveSent() {
   // Laske eräpäivä
   const dueDate = new Date(date);
   dueDate.setDate(dueDate.getDate() + paymentDays);
-  const dueDateStr = dueDate.toISOString().slice(0, 10);
+  const dueDateStr = pvm(dueDate);
 
   const { data, error, status } = await db.from('invoice_items')
     .update({
@@ -719,7 +725,7 @@ async function createReminder(itemId, dueDateStr) {
 function openPaidModal(itemId, e) {
   if (e) e.stopPropagation();
   activePaidItemId = itemId;
-  document.getElementById('paidDate').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('paidDate').value = pvm(new Date());
   document.getElementById('paidModal').classList.add('open');
 }
 function closePaidModal() {
@@ -769,11 +775,11 @@ async function markAllSent() {
   const items = (invoiceItems[activeQuoteId] || []).filter(i => i.status === 'odottaa');
   if (!items.length) return;
   if (!confirm(`Merkitäänkö kaikki ${items.length} jäljellä olevaa erää kerralla lähetetyksi?`)) return;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = pvm(new Date());
   const paymentDays = 7;
   const dueDate = new Date(today);
   dueDate.setDate(dueDate.getDate() + paymentDays);
-  const dueDateStr = dueDate.toISOString().slice(0, 10);
+  const dueDateStr = pvm(dueDate);
   let remindersOk = true;
   for (const item of items) {
     const patch = { status: 'lahetetty', sent_date: today, due_date: dueDateStr, payment_days: paymentDays };

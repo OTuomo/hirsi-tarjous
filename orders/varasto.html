@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 19:30 — opastus: poisto, samankaltaiset, kate, yksikkö, paikan vahvistus, laskematta -->
+<!-- Claude-versio: 2026-12-29 20:30 — nippulomake: nimike valitaan itse, 31.12.-kysymys -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Varasto — Okkosen Puutuote</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script src="auth-guard.js"></script>
 <style>
   :root {
@@ -414,6 +414,28 @@ function makeDayInput(id, initial) {
   };
   inp.addEventListener('input', upd); inp.addEventListener('change', upd); upd();
   return { input: inp, el: h('div', null, inp, warn), get value() { return validDay(inp.value) ? inp.value : null; } };
+}
+// Nipun saapumispäivä (29.12.2026). Tammi–maaliskuussa kysytään, oliko nippu varastossa jo 31.12., kunnes se päivä on lukittu:
+// oletuspäivä on tänään, ja silloin vuodenvaihteen jälkeen syötetty nippu jäisi huomaamatta pois 31.12. arvosta.
+function makeArrivalInput(id, hint) {
+  const t = todayLocal(), ye = (+t.slice(0, 4) - 1) + '-12-31';
+  let ask = +t.slice(5, 7) <= 3, answer = null; // 'yes' | 'no'
+  const inp = h('input', { type: 'date', id, value: t, max: t });
+  const q = 'Oliko varastossa jo ' + fDate(ye) + '?';
+  const mk = (key, label) => h('button', { type: 'button', class: 'chipbtn', 'aria-pressed': 'false', 'data-ans': key, onclick: () => { answer = key; if (key === 'yes') { if (!validDay(inp.value) || inp.value > ye) inp.value = ye; } else if (inp.value <= ye) inp.value = todayLocal(); upd(); } }, label);
+  const bs = [mk('yes', 'Kyllä, oli jo'), mk('no', 'Ei, tuli myöhemmin')];
+  const msg = h('div', { class: 'hint', role: 'status' });
+  const box = h('div', { class: 'banner', id: id + 'Ask', role: 'group', 'aria-label': q, style: 'margin-top:6px;padding:8px 10px' }, h('div', { style: 'font-weight:600;margin-bottom:6px' }, q), h('div', { class: 'seg' }, bs), msg);
+  function upd() {
+    box.style.display = ask ? '' : 'none';
+    for (const b of bs) b.setAttribute('aria-pressed', b.getAttribute('data-ans') === answer ? 'true' : 'false');
+    msg.textContent = answer === 'yes' ? 'Lasketaan mukaan vuodenvaihteen varastoarvoon. Jos tiedät tarkan saapumispäivän, vaihda se yltä.'
+      : answer === 'no' ? 'Ei tule mukaan vuodenvaihteen varastoarvoon. Tarkista saapumispäivä.' : 'Vastaus ratkaisee, tuleeko tavara mukaan vuodenvaihteen varastoarvoon.';
+  }
+  const fromDate = () => { if (validDay(inp.value)) answer = inp.value <= ye ? 'yes' : 'no'; upd(); }; // käsin valittu päivä on myös vastaus
+  inp.addEventListener('input', fromDate); inp.addEventListener('change', fromDate); upd();
+  if (ask) db.from('stock_inventory_locks').select('id,status').eq('lock_date', ye).then(({ data, error }) => { if (!error && (data || []).some((x) => x.status === 'voimassa')) { ask = false; upd(); } }, () => {}); // haku ei onnistu → kysytään
+  return { input: inp, el: h('div', null, inp, h('div', { class: 'hint' }, hint), box), missing: () => (ask && !answer ? 'Vastaa kysymykseen: ' + q : '') };
 }
 const num = (x) => (x === null || x === undefined ? 0 : Number(x));
 const REASON_LABEL = { saapuminen: 'Saapuminen', myynti: 'Myynti', tuotanto: 'Tuotanto', korjaus: 'Korjaus', havikki: 'Hävikki', siirto: 'Siirto' };
@@ -904,18 +926,20 @@ const field = (label, id, control, hint) => h('div', { class: 'field' }, h('labe
 // ═══════════════════════════════════════════════════════════════════════
 // Pikapituudet: toimittajan vakiosarja 1,8–6,0 m (0,3 m välein) + yleiset 3,5 ja 4,0. Muut pituudet: "+ oma pituus".
 const QUICK_LENS = (() => { const a = []; for (let mm = 1800; mm <= 6000; mm += 300) a.push(mm / 1000); a.push(3.5, 4.0); return a.sort((x, y) => x - y); })();
+// Nimikettä ei arvata (29.12.2026): ennen listan ensimmäinen oli valmiina ja nippu meni helposti väärälle mitalle.
+const presetLotItem = (avail) => (flt.item && avail.some((i) => i.id === flt.item) ? flt.item : (avail.length === 1 ? avail[0].id : ''));
 function openNewLot(preset) {
   const avail = lotItems();
   if (!avail.length) { showToast('Lisää ensin nippu-nimike välilehdellä "Nimikkeet, laadut ja paikat"', 'error'); setTab('items'); return; }
   const st = { saving: false, rows: [] }; // rows: {len: string, qty: string}
   const p = preset || {};
-  const iItem = makeCombo({ id: 'nlItem', placeholder: 'Hae nimikettä…' });
+  const iItem = makeCombo({ id: 'nlItem', placeholder: 'Valitse nimike…' });
   iItem.setOptions(avail.map((i) => ({ id: i.id, label: i.name })));
-  iItem.value = p.itemId && avail.some((i) => i.id === p.itemId) ? p.itemId : (flt.item && avail.some((i) => i.id === flt.item) ? flt.item : avail[0].id);
+  iItem.value = p.itemId && avail.some((i) => i.id === p.itemId) ? p.itemId : presetLotItem(avail);
   const iNo = h('input', { type: 'text', id: 'nlNo', class: 'mono', maxlength: '40', autocomplete: 'off', placeholder: 'esim. 7710934' });
   const iGrade = h('select', { id: 'nlGrade' }, h('option', { value: '' }, '(ei laatua)'), ...grades.filter((g) => g.active).map((g) => h('option', { value: g.id }, g.name)));
   if (p.gradeId) iGrade.value = p.gradeId;
-  const iDate = h('input', { type: 'date', id: 'nlDate', value: p.date || todayLocal(), max: todayLocal() });
+  const arr = makeArrivalInput('nlDate', 'Nipun saldo kirjataan tälle päivälle.'), iDate = arr.input;
   const iLoc = makeLocPicker({ id: 'nlLoc', value: p.locId !== undefined ? p.locId : rememberedLoc() });
   const iNote = h('textarea', { id: 'nlNote', maxlength: '500', rows: '2' });
   const errBox = h('div', { class: 'banner err', style: 'display:none', role: 'alert' });
@@ -978,6 +1002,7 @@ function openNewLot(preset) {
     h('button', { type: 'button', class: 'chipbtn', style: 'border-style:dashed;color:var(--accent-dim)', onclick: () => { st.rows.push({ len: '', qty: '' }); renderRows(); const last = st.rows[st.rows.length - 1]; if (last.el) last.el.iL.focus(); } }, '+ oma pituus'));
   const btnCopy = h('button', { type: 'button', class: 'btn btn-small' }, 'Kopioi pituudet edellisestä nipusta');
   btnCopy.addEventListener('click', () => {
+    if (!iItem.value) { showToast('Valitse ensin nimike', 'error'); return; }
     const prev = lotRows.filter((l) => l.item_id === iItem.value).sort((a, b) => String(b.arrived_on).localeCompare(String(a.arrived_on)))[0];
     const lens = prev ? (linesByLot.get(prev.lot_id) || []).map((x) => x.length_mm) : [];
     if (!lens.length) { showToast('Tälle nimikkeelle ei ole aiempaa nippua', 'error'); return; }
@@ -988,11 +1013,13 @@ function openNewLot(preset) {
   function showErr(msg) { errBox.textContent = msg; errBox.style.display = msg ? 'block' : 'none'; if (msg) errBox.scrollIntoView({ block: 'nearest' }); }
   function validate() {
     const no = iNo.value.trim();
+    if (!iItem.value) return { err: 'Valitse nimike.' };
     if (!PKG_RE.test(no)) return { err: 'Anna nippunumero (kirjaimia, numeroita ja merkit . _ / -, max 40 merkkiä).' };
     if (!iItem.value || !UUID_RE.test(iItem.value)) return { err: 'Valitse nimike.' };
     if (iGrade.value && !UUID_RE.test(iGrade.value)) return { err: 'Virheellinen laatu.' };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iDate.value)) return { err: 'Anna saapumispäivä.' };
     if (!validDay(iDate.value)) return { err: 'Saapumispäivä ei voi olla tulevaisuudessa.' };
+    if (arr.missing()) return { err: arr.missing() };
     if (iLoc.value && !UUID_RE.test(iLoc.value)) return { err: 'Virheellinen varastopaikka.' };
     const pr = parsedRows();
     if (!pr.length) return { err: 'Lisää vähintään yksi pituus.' };
@@ -1033,7 +1060,7 @@ function openNewLot(preset) {
     h('div', { class: 'cols2' },
       h('div', { class: 'main', style: 'flex:1 1 300px;max-width:400px' },
         field('Nimike', 'nlItem', iItem.el), field('Nippunumero (toimittajan)', 'nlNo', iNo), field('Laatu', 'nlGrade', iGrade),
-        field('Varastopaikka', 'nlLoc', iLoc.el), field('Saapumispäivä', 'nlDate', iDate, 'Nipun saldo kirjataan tälle päivälle.'), field('Huomio (valinnainen)', 'nlNote', iNote)),
+        field('Varastopaikka', 'nlLoc', iLoc.el), field('Saapumispäivä', 'nlDate', arr.el), field('Huomio (valinnainen)', 'nlNote', iNote)),
       h('div', { class: 'main', style: 'flex:2 1 460px' },
         h('div', { style: 'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px' }, h('div', { class: 'card-title', style: 'margin:0' }, 'Pituudet ja kappalemäärät'), btnCopy),
         h('div', { class: 'field' }, h('div', { class: 'label' }, 'Pikalisäys pituudella'), quick),
@@ -1075,11 +1102,11 @@ function openBulkLots() {
   const avail = lotItems();
   if (!avail.length) { showToast('Lisää ensin nippu-nimike välilehdellä "Nimikkeet, laadut ja paikat"', 'error'); setTab('items'); return; }
   const st = { saving: false, rows: [] }; // rows: {no, qty: string, touched, len: string, lenTouched, err}
-  const iItem = makeCombo({ id: 'bkItem', placeholder: 'Hae nimikettä…' });
+  const iItem = makeCombo({ id: 'bkItem', placeholder: 'Valitse nimike…' });
   iItem.setOptions(avail.map((i) => ({ id: i.id, label: i.name })));
-  iItem.value = flt.item && avail.some((i) => i.id === flt.item) ? flt.item : avail[0].id;
+  iItem.value = presetLotItem(avail);
   const iGrade = h('select', { id: 'bkGrade' }, h('option', { value: '' }, '(ei laatua)'), ...grades.filter((g) => g.active).map((g) => h('option', { value: g.id }, g.name)));
-  const iDate = h('input', { type: 'date', id: 'bkDate', value: todayLocal(), max: todayLocal() });
+  const arr = makeArrivalInput('bkDate', 'Nippujen saldo kirjataan tälle päivälle.'), iDate = arr.input;
   const iLoc = makeLocPicker({ id: 'bkLoc', value: rememberedLoc() });
   const iNote = h('textarea', { id: 'bkNote', maxlength: '500', rows: '2' });
   const iLen = h('input', { type: 'text', id: 'bkLen', class: 'mono', inputmode: 'decimal', maxlength: '6', placeholder: 'esim. 4,2' });
@@ -1151,6 +1178,7 @@ function openBulkLots() {
     if (iGrade.value && !UUID_RE.test(iGrade.value)) return showErr('Virheellinen laatu.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iDate.value)) return showErr('Anna saapumispäivä.');
     if (!validDay(iDate.value)) return showErr('Saapumispäivä ei voi olla tulevaisuudessa.');
+    if (arr.missing()) return showErr(arr.missing());
     if (iLoc.value && !UUID_RE.test(iLoc.value)) return showErr('Virheellinen varastopaikka.');
     if (!st.rows.length) return showErr('Anna nippunumerot (esim. 1309088..1309096).');
     if (st.rows.length > BULK_MAX) return showErr('Liikaa nippuja kerralla (max ' + BULK_MAX + ').');
@@ -1182,7 +1210,7 @@ function openBulkLots() {
     dlgHead('Pikasyöttö — monta nippua kerralla', 'Kaikilla nipuilla sama nimike, laatu, paikka ja saapumispäivä. Pituuden ja kappalemäärän voi muuttaa nippukohtaisesti riviltä. Nipuissa joissa on monta pituutta: käytä "+ Uusi nippu".'),
     h('div', { class: 'cols2' },
       h('div', { class: 'main', style: 'flex:1 1 300px;max-width:400px' },
-        field('Nimike', 'bkItem', iItem.el), field('Laatu', 'bkGrade', iGrade), field('Varastopaikka (sama kaikille)', 'bkLoc', iLoc.el), field('Saapumispäivä', 'bkDate', iDate, 'Nippujen saldo kirjataan tälle päivälle.'), field('Huomio (valinnainen, sama kaikille)', 'bkNote', iNote)),
+        field('Nimike', 'bkItem', iItem.el), field('Laatu', 'bkGrade', iGrade), field('Varastopaikka (sama kaikille)', 'bkLoc', iLoc.el), field('Saapumispäivä', 'bkDate', arr.el), field('Huomio (valinnainen, sama kaikille)', 'bkNote', iNote)),
       h('div', { class: 'main', style: 'flex:2 1 460px' },
         field('Nippunumerot', 'bkNos', iNos, 'Väli: 1309088..1309096. Useita: erota rivinvaihdolla, pilkulla tai välilyönnillä.'), parseMsg,
         h('div', { class: 'row' }, field('Pituus (m) — oletus', 'bkLen', iLen), field('Kpl / nippu — oletus', 'bkQty', iQty)),

@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- Claude-versio: 2026-12-29 20:00 — poiston ja merkinnän virheet näkyvät -->
+<!-- Claude-versio: 2026-12-29 20:30 — päivä paikallisena -->
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Muistilista — Okkosen Puutuote</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script src="auth-guard.js"></script>
 <style>
 :root{--bg:#faf7f2;--bg2:#f3ede4;--bg3:#ede4d8;--panel:#ffffff;--border:#e0d4c4;--border2:#cfc0ac;--accent:#d97706;--accent-dim:#b45309;--accent-bg:rgba(217,119,6,0.10);--text:#2a1f14;--text-mid:#6b4f38;--text-dim:#a08878;--shadow:0 1px 4px rgba(100,60,20,0.08);--radius:6px;--red:#dc2626;--yellow:#d97706;--green:#16a34a;}
@@ -252,9 +252,11 @@ async function loadTodos() {
   todos = r.data || [];
 }
 
+// Paikallinen päivä (29.12.2026). toISOString() on UTC: keskiyön ja aamukahden (kesällä aamukolmen) välillä päivä oli eilinen.
+function pvm(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function renderAll() {
   var showDone = document.getElementById("showDone").checked;
-  var today = new Date().toISOString().slice(0, 10);
+  var today = pvm(new Date());
   var omat = todos.filter(function(t) { return !t.is_shared && t.user_id === currentUserId && (showDone || !t.is_done); });
   var yhteiset = todos.filter(function(t) { return t.is_shared && (showDone || !t.is_done); });
   buildList(document.getElementById("listOmat"), omat, today);

@@ -1,7 +1,7 @@
 # Kirjautuminen, paluuosoite, salasanan palautus ja kuskisivu (siirto Cloudflareen, 26.12.2026).
 # Oikea supabase-js, mutta kaikki verkkokutsut mockattu: ei koske oikeaan kantaan eikä lähetä sähköpostia.
 # Ajo repon juuresta:
-#   npm i --prefix /tmp/sb @supabase/supabase-js@2
+#   npm i --prefix /tmp/sb @supabase/supabase-js@2.121.0.121.0
 #   SUPABASE_JS=/tmp/sb/node_modules/@supabase/supabase-js/dist/umd/supabase.js python3 tests/kirjautuminen/test_kirjautuminen.py
 # Jokainen testi ajetaan kahdessa osoitteessa: GitHub Pages (/hirsi-tarjous/orders/x.html) ja Cloudflare (/x, ilman .html-päätettä).
 # Oikealla Cloudflaren työkalulla: npx wrangler pages dev orders --port 8788  ja  CF_BASE=http://localhost:8788/ (muuten testin oma palvelin jäljittelee sitä)

@@ -25,6 +25,8 @@ Supabase-kirjasto (CDN) ja `auth-guard.js` korvataan testissä, sivu ladataan su
 | `kanta/` (tilausvahvistus) | `test_tilausvahvistus.mjs`: `agreed_items` + `order_confirmed_on` -migraatio ja peruutus PGlitellä, triggeri (Tilattu/Valmis, ei mallille/myymälälle) | 28 | 17.12.2026 |
 | `kirjautuminen/` | `test_kirjautuminen.py`: oikea supabase-js, verkkokutsut mockattu. Kirjautuminen ja paluuosoite (`?id=` säilyy), `?next=` vain omiin sivuihin, salasanan palautus alusta loppuun, kuskisivu, julkaistavan kansion tarkistus (ei github.io-viittauksia eikä salasanoja, linkit ehjiä, `_redirects`, `_headers`, `404.html`). Ajetaan sekä GitHub- että Cloudflare-tyylisillä osoitteilla | 74 | 26.12.2026 |
 | `etusivu/` | `test_etusivu.py`: oikea supabase-js + auth-guard, verkkokutsut mockattu, kello 28.12.2026 (viikko 53). Tilausten järjestys, myöhässä olevat, viikot vuodenvaihteen yli, tehtävät, luvut ja `tarjoukset.html?tila=`, **ei euroja eikä summia haussa**, virheet osioittain, 4 ruutukokoa, nav.js joka sivulla | 49 | 28.12.2026 |
+| `varasto/` | `test_nippulomake.py`: Uusi nippu ja Pikasyöttö. Nimikettä ei arvata, tammi–maaliskuussa kysytään, oliko nippu varastossa jo 31.12. (ei, jos päivä on lukittu) | 43 | 29.12.2026 |
+| `opastus/` | `test_pikkuviat.py`: myymäläostos aukeaa myymälään eikä muutu avaamisesta, tänään ja eräpäivä paikallisena päivänä (yö, kesäaika), supabase-js sama tarkka versio joka sivulla | 24 | 29.12.2026 |
 | `valikko/` | `test_valikko.py`: yhteinen valikko `nav.js` 11 sivulla (työpöytä + 390 px): sama sisältö, oma sivu korostettu, mikään ei peitä rivejä, sulkeutuu, sama `?v=`-numero joka sivulla, osoite ilman `.html`:ää, roolit (toimisto, `worker`, `driver`, tuntematon), varalinkki kun nav.js ei lataudu, etusivun "Muut sivut" | 128 | 28.12.2026 |
 
 ## Ajo
@@ -46,7 +48,7 @@ python3 tests/tulosteet/test_sivunvaihto.py
 python3 tests/tarjous/test_sovitut_asiat.py   # kestää ~2 min (autosave-viiveet)
 python3 tests/tarjous/test_myymalaostos.py
 python3 tests/tarjous/test_myymala_tallennus.py
-npm i --prefix /tmp/sb @supabase/supabase-js@2 && SUPABASE_JS=/tmp/sb/node_modules/@supabase/supabase-js/dist/umd/supabase.js python3 tests/kirjautuminen/test_kirjautuminen.py
+npm i --prefix /tmp/sb @supabase/supabase-js@2.121.0 && SUPABASE_JS=/tmp/sb/node_modules/@supabase/supabase-js/dist/umd/supabase.js python3 tests/kirjautuminen/test_kirjautuminen.py
 SUPABASE_JS=/tmp/sb/node_modules/@supabase/supabase-js/dist/umd/supabase.js python3 tests/etusivu/test_etusivu.py
 SUPABASE_JS=/tmp/sb/node_modules/@supabase/supabase-js/dist/umd/supabase.js python3 tests/valikko/test_valikko.py
 cd tests/kanta && npm install && node test_v5.mjs && node test_v6.mjs && node test_v7.mjs && node test_tilausvahvistus.mjs   # kanta-SQL (Node 18+)
